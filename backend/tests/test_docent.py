@@ -338,7 +338,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["generationConfig"]["responseJsonSchema"]["title"] for row in requests],
                          ["EvidencePlan", "DocentStrategyPlan", "DocentText", "DocentStrategyAssessment"])
         _, planner, writer, verifier = [json.loads(row["contents"][0]["parts"][0]["text"]) for row in requests]
-        self.assertEqual(planner["CONTEXT"], "천천히 보고 싶어요.")
+        self.assertEqual(planner["CONTEXT"], "눈길이 잠시 머물 수 있는 요소를 살펴보는 관점")
         self.assertEqual(planner["HOW"], "Advanced")
         self.assertEqual(planner["supporting_links"], [
             {"link_ref": 1, "core_ref": 1, "supporting_ref": 2, "relation": "visual_evidence"},
@@ -412,7 +412,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             planner, writer = [json.loads(json.loads(call.content)["contents"][0]["parts"][0]["text"])
                                for call in calls]
-            self.assertEqual(planner["CONTEXT"], context)
+            self.assertEqual(planner["CONTEXT"], "익숙한 것과 새롭게 보이는 요소를 비교하는 관점")
             self.assertNotIn(context, json.dumps(writer, ensure_ascii=False))
             self.assertEqual(writer["explanation_strategy"]["connection_type"], expected)
             if expected == "INDIRECT":
@@ -512,7 +512,8 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             planner, writer = [json.loads(json.loads(call.content)["contents"][0]["parts"][0]["text"])
                                for call in calls]
-            self.assertEqual(planner["CONTEXT"], context)
+            self.assertEqual(planner["CONTEXT"], "익숙한 것과 새롭게 보이는 요소를 비교하는 관점")
+            self.assertTrue(all(b"010-1234-5678" not in call.content for call in calls))
             self.assertNotIn("010-1234-5678", json.dumps(writer, ensure_ascii=False))
             self.assertIsNone(writer["required_observation_action"])
             strategy = writer["explanation_strategy"]

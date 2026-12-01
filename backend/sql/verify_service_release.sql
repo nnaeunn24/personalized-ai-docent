@@ -24,6 +24,15 @@ select
     and coalesce(
       pg_get_functiondef(to_regprocedure('public.visitor_exhibition(uuid)')) like '%artwork_order%',
       false
-    ) as migration_08;
+    ) as migration_08,
+  to_regclass('public.artwork_knowledge_versions') is not null
+    and to_regclass('public.base_docent_revisions') is not null as migration_15,
+  to_regprocedure('public.hybrid_consume_ai_budget(integer,integer,integer)') is not null as migration_16,
+  exists (select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'artworks' and column_name = 'is_public'
+      and column_default = 'false')
+    and coalesce(pg_get_functiondef(to_regprocedure('public.visitor_artwork(uuid,uuid)'))
+      like '%a.is_public%', false) as migration_17,
+  to_regprocedure('public.draft_unit_restructure(uuid,jsonb,jsonb)') is not null as migration_18;
 
 commit;

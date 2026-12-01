@@ -276,7 +276,8 @@ function Exhibition({ data }) {
         <h2>만나볼 작품</h2>
         {data.artworks.length ? <ol className="visitor-catalog visitor-exhibition-works" role="list">
           {data.artworks.map((item) => <CatalogRow key={item.id}
-            title={item.name} subtitle={artworkMetadata(item)} imageUrl={artworkImage(item)} />)}
+            title={item.name} subtitle={artworkMetadata(item)} imageUrl={artworkImage(item)}
+            to={visitorUrl(data.id, item.id)} />)}
         </ol> : <p className="visitor-muted">등록된 작품이 없습니다.</p>}
       </section>
     </section>
@@ -381,7 +382,7 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
   </div>;
 }
 
-function VisitorCatalog({ exhibitionId, artworkId, surveyStep, view, profile, onProfileChange }) {
+function VisitorCatalog({ exhibitionId, artworkId, surveyStep, surveyArtworkId, view, profile, onProfileChange }) {
   const [result, setResult] = useState({ state: 'loading' });
   const [retry, setRetry] = useState(0);
   const [savedQuestions, setSavedQuestions] = useState(null);
@@ -462,9 +463,12 @@ function VisitorCatalog({ exhibitionId, artworkId, surveyStep, view, profile, on
       </>;
     }
     if (exhibitionId) {
-      const first = result.data.artworks[0];
-      if (surveyStep && first) return <VisitorSurvey key={surveyStep} exhibitionId={exhibitionId}
-        firstArtworkId={first.id} step={surveyStep} profile={profile} onChange={onProfileChange} />;
+      const target = surveyArtworkId
+        ? result.data.artworks.find(({ id }) => id === surveyArtworkId)
+        : result.data.artworks[0];
+      if (surveyStep && target) return <VisitorSurvey key={surveyStep} exhibitionId={exhibitionId}
+        targetArtworkId={target.id} requestedArtworkId={surveyArtworkId}
+        step={surveyStep} profile={profile} onChange={onProfileChange} />;
       return <Exhibition data={result.data} />;
     }
     if (view === 'search') return <ExhibitionSearch exhibitions={result.data} />;
@@ -503,11 +507,11 @@ export default function Visitor() {
   }, [exhibitionId, artworkId, surveyStep, view]);
 
   const missing = firstUnanswered(profile);
-  if (artworkId && (missing || surveyStep)) {
-    return <Navigate to={visitorUrl(exhibitionId, null, surveyStep || missing)} replace />;
+  if (artworkId && missing && !surveyStep) {
+    return <Navigate to={visitorUrl(exhibitionId, artworkId, missing)} replace />;
   }
   if (exhibitionId && missing && surveyStep > missing) {
-    return <Navigate to={visitorUrl(exhibitionId, null, missing)} replace />;
+    return <Navigate to={visitorUrl(exhibitionId, artworkId, missing)} replace />;
   }
 
   function updateProfile(key, value) {
@@ -517,7 +521,9 @@ export default function Visitor() {
   }
 
   return <main className="visitor">
-    <VisitorCatalog key={JSON.stringify([exhibitionId, artworkId])} exhibitionId={exhibitionId} artworkId={artworkId}
-      surveyStep={surveyStep} view={view} profile={profile} onProfileChange={updateProfile} />
+    <VisitorCatalog key={JSON.stringify([exhibitionId, surveyStep ? null : artworkId])}
+      exhibitionId={exhibitionId} artworkId={surveyStep ? null : artworkId}
+      surveyArtworkId={surveyStep ? artworkId : null} surveyStep={surveyStep}
+      view={view} profile={profile} onProfileChange={updateProfile} />
   </main>;
 }

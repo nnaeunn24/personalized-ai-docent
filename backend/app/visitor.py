@@ -21,6 +21,7 @@ from .followups import HowLevel, VisitorFollowup
 from .voice import synthesize_speech
 from .catalog_images import public_catalog_image
 from .hybrid_service import Hybrid
+from .hybrid_docent import generalize_context
 
 
 class ExhibitionSummary(BaseModel):
@@ -220,7 +221,7 @@ def visitor_router(settings):
             )
             if generated is not None:
                 return DocentResult.model_validate(generated)
-            profile = profile.model_copy(update={"context": ""})
+        context_lens = generalize_context(profile.context)
         debug_enabled = config.app_env == "development" and config.visitor_docent_debug
         artwork_metadata = data.model_dump(include={"name", "artist", "year"})
         selection = select_units(
@@ -288,7 +289,7 @@ def visitor_router(settings):
                 if config.visitor_docent_strategy_enabled and selection.core:
                     try:
                         strategy_fields = await plan_docent_strategy(
-                            gemini, model_name, {**input_data, "CONTEXT": profile.context or None},
+                            gemini, model_name, {**input_data, "CONTEXT": context_lens},
                         )
                     except (HTTPException, ValueError) as error:
                         logger.warning("Docent strategy planning failed: %s", type(error).__name__)
@@ -325,7 +326,7 @@ def visitor_router(settings):
                     logger.warning("Docent strategy assessment unavailable: %s", type(error).__name__)
         if debug_enabled:
             debug = DocentDebug(
-                personalization=profile,
+                personalization=profile.model_copy(update={"context": context_lens or ""}),
                 selected_units=[SelectedUnit(id=unit.id, category=unit.category)
                                 for unit in selection.core + selection.supporting],
                 model=model,

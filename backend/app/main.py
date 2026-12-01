@@ -31,7 +31,7 @@ from .followups import (
 )
 from .schemas import (
     Artwork, ArtworkOrder, Exhibition, Login, PasswordRecovery, PasswordReset, RecoveryCodeExchange,
-    RecoveryTokenHash, Refresh, Review, Unit, UnitStatus, Visibility, WorkspaceUnitReview,
+    RecoveryTokenHash, Refresh, Review, Unit, UnitRestructure, UnitStatus, Visibility, WorkspaceUnitReview,
 )
 
 
@@ -142,6 +142,12 @@ async def supabase(request, method, path, *, token=None, params=None, payload=No
         raise HTTPException(response.status_code, "Supabase denied this request.")
     if path == "/rest/v1/rpc/set_exhibition_artwork_order" and response.status_code == 404:
         raise HTTPException(503, "Supabase에 08_exhibition_artwork_order.sql을 적용해 주세요.")
+    if path == "/rest/v1/rpc/draft_unit_restructure" and not response.is_success:
+        code = response.json().get("code") if response.headers.get("content-type", "").startswith("application/json") else None
+        if code == "PGRST202":
+            raise HTTPException(503, "Supabase에 18_unit_restructure.sql을 적용해 주세요.")
+        if code == "40001":
+            raise HTTPException(409, "원본 Unit이 변경되었습니다. 새로고침 후 다시 시도해 주세요.")
     if path in ("/rest/v1/rpc/transition_workspace_unit", "/rest/v1/rpc/publish_workspace_followup"):
         if response.status_code == 404:
             raise HTTPException(503, "Supabase에 12_exhibition_workspace.sql을 적용해 주세요.")
@@ -633,6 +639,19 @@ async def create_unit(artwork_id: UUID, body: Unit, admin: AdminAccess):
     return only_row(await admin.rows(
         "content_units", "POST", payload={**body.model_dump(exclude_none=True), "artwork_id": str(artwork_id)},
     ))
+
+
+@app.post("/api/admin/artworks/{artwork_id}/units/restructure", status_code=201)
+async def restructure_units(artwork_id: UUID, body: UnitRestructure, admin: AdminAccess):
+    if not ((len(body.sources) == 1 and len(body.drafts) > 1)
+            or (len(body.sources) > 1 and len(body.drafts) == 1)):
+        raise HTTPException(422, "분리할 Unit 하나 또는 병합할 Unit 두 개 이상을 선택하세요.")
+    if len({(draft.content, draft.category) for draft in body.drafts}) != len(body.drafts):
+        raise HTTPException(422, "분리한 Unit의 내용과 카테고리가 중복됩니다.")
+    payload = body.model_dump(mode="json", exclude_none=True)
+    return await followup_rpc(admin, "draft_unit_restructure", {
+        "target_artwork": str(artwork_id), **payload,
+    })
 
 
 @app.put("/api/admin/units/{record_id}")

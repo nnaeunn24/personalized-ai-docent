@@ -48,6 +48,7 @@ const exhibition = (row) => ({
 });
 const artwork = (row) => ({
   id: row.id, exhibitionId: row.exhibition_id, name: row.name, artist: row.artist,
+  isPublic: row.is_public,
   externalId: row.external_id, description: row.description, source: row.source_url,
   language: row.language, year: row.year, imageObjectKey: row.image_object_key, imageUrl: row.image_url,
   createdAt: row.created_at, updated: dateLabel(row.updated_at),
@@ -141,6 +142,7 @@ export const adminApi = {
     list('/artworks', token, artwork, exhibitionId ? { exhibition_id: exhibitionId } : {}, signal),
   saveArtwork: (token, values) => save('/artworks', token, {
     exhibition_id: values.exhibitionId, name: values.name, artist: values.artist ?? '',
+    is_public: values.isPublic,
     external_id: values.externalId, description: values.description ?? '',
     source_url: values.source, language: values.language ?? '', year: values.year ?? '', image_object_key: values.imageKey,
   }, values.id, artwork),
@@ -169,4 +171,11 @@ export const adminApi = {
     request('/artworks/' + idPath(artworkId) + '/units/publish', { token, method: 'POST' })
       .then(({ units }) => units.map(unit)),
   deleteUnit: (token, id) => request('/units/' + idPath(id), { token, method: 'DELETE' }),
+  restructureUnits: (token, artworkId, sources, drafts) =>
+    request('/artworks/' + idPath(artworkId) + '/units/restructure', {
+      token, method: 'POST', body: {
+        sources: Object.fromEntries(sources.map(({ id, updatedAt }) => [id, updatedAt])),
+        drafts,
+      },
+    }).then((rows) => rows.map(unit)),
 };

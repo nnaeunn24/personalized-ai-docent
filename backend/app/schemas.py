@@ -1,7 +1,7 @@
 ﻿from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 ShortText = Annotated[str, StringConstraints(max_length=200)]
@@ -64,6 +64,7 @@ class Visibility(RequestBody):
 class Artwork(RequestBody):
     exhibition_id: UUID
     name: Name
+    is_public: bool = False
     artist: ShortText = ""
     external_id: ShortText = ""
     description: Annotated[str, StringConstraints(max_length=100000)] = ""
@@ -81,6 +82,11 @@ class Unit(RequestBody):
 
 class Review(RequestBody):
     updated_at: AwareDatetime
+
+
+class UnitRestructure(RequestBody):
+    sources: Annotated[dict[UUID, AwareDatetime], Field(min_length=1, max_length=10)]
+    drafts: Annotated[list[Unit], Field(min_length=1, max_length=10)]
 
 
 class WorkspaceUnitReview(Review):

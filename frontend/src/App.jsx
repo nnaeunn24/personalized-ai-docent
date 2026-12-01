@@ -5,7 +5,6 @@ import Admin from './pages/Admin';
 import AdminPasswordReset from './pages/admin/AdminPasswordReset';
 import { recoveryCallback } from './pages/admin/passwordRecovery';
 import Visitor from './pages/Visitor';
-import Study from './pages/Study';
 
 function RedirectRecovery({ children }) {
   const { search, hash } = useLocation();
@@ -22,9 +21,9 @@ export default function App() {
         <Route path="/" element={<RedirectRecovery><Navigate to="/visitor" replace /></RedirectRecovery>} />
         <Route path="/admin" element={<RedirectRecovery><Admin /></RedirectRecovery>} />
         <Route path="/admin/reset-password" element={<AdminPasswordReset />} />
-        <Route path="/admin/preview" element={<Admin preview />} />
+        {import.meta.env.DEV && <Route path="/admin/preview" element={<Admin preview />} />}
         <Route path="/visitor" element={<Visitor />} />
-        <Route path="/study" element={<Study />} />
+        <Route path="*" element={<Navigate to="/visitor" replace />} />
       </Routes>
     </BrowserRouter>
   );

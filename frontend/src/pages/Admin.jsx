@@ -78,8 +78,7 @@ function Login({ onLogin, error, busy }) {
         <Button type="submit" disabled={busy}>{busy ? '로그인 중…' : '로그인'}</Button>
         {!busy && <Link className="admin-recovery-link" to="/admin/reset-password">비밀번호 찾기</Link>}
       </form>
-      {busy ? <Button tone="ghost" disabled>관리자 화면 미리보기</Button>
-        : <Button tone="ghost" to="/admin/preview?view=dashboard">관리자 화면 미리보기</Button>}
+      {import.meta.env.DEV && !busy && <Button tone="ghost" to="/admin/preview?view=dashboard">관리자 화면 미리보기</Button>}
     </div>
   </main>;
 }
@@ -466,7 +465,7 @@ function ArtworkForm({ record, exhibition, exhibitions, onSave, onDelete, previe
       event.preventDefault();
       const fields = Object.fromEntries(new FormData(event.currentTarget));
       if (fields.name.trim()) onSave(
-        { ...fields, name: fields.name.trim(), image },
+        { ...fields, name: fields.name.trim(), isPublic: fields.visibility === 'public', image },
         event.nativeEvent.submitter?.name === 'extract',
         () => setImage(null),
       );
@@ -493,12 +492,19 @@ function ArtworkForm({ record, exhibition, exhibitions, onSave, onDelete, previe
           {exhibitions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></Field>
         {!exhibitions.length && <Notice>작품을 등록하려면 <Link to={adminUrl('exhibitions')}>전시를 먼저 추가</Link>하세요.</Notice>}
+        <Field label="관람객 공개"><select name="visibility" defaultValue={record?.isPublic ? 'public' : 'private'}>
+          <option value="private">비공개</option>
+          <option value="public">공개 전시에 표시</option>
+        </select></Field>
+        {record?.isPublic && exhibitions.some(({ id, isPublic }) => id === record.exhibitionId && isPublic) &&
+          <Link to={visitorUrl(record.exhibitionId, record.id)}>관람객 화면에서 작품 확인</Link>}
         <div className="admin-section-heading"><h2>원본 Description</h2><span className="admin-badge">원본 자료</span></div>
         <Notice>{record
           ? 'Description을 수정하면 변경된 원문을 기준으로 Unit을 다시 추출하고 검수하세요.'
           : '저장하면 작품 ID가 자동 생성됩니다. 원본 Description으로 Unit을 추출할 수 있습니다.'}</Notice>
         <textarea name="description" className="admin-description" aria-label="원본 Description" defaultValue={record?.description}
           placeholder="작품 Description 원문을 입력하세요." />
+        <Field label="출처 URL"><input type="url" name="source" defaultValue={record?.source} placeholder="https://" /></Field>
         <div className="admin-form-grid">
           <Field label="원문 언어"><select name="language" defaultValue={record?.language ?? ''}>
             <option value="">언어 선택</option><option value="ko">한국어</option><option value="en">영어</option><option value="other">기타</option>
@@ -583,19 +589,59 @@ function Status({ unit }) {
   return <span className={'admin-badge ' + ['pending', 'approved', 'published'][statuses.indexOf(unit.status)]}>{unit.status}</span>;
 }
 
-function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onReviewSelected, onExtract }) {
+function UnitRestructureForm({ sources, onSave, onClose }) {
+  const split = sources.length === 1;
+  const category = sources[0].category;
+  const merged = sources.map((unit) => unit.content).join('\n\n');
+  const defaults = split ? [{ content: merged, category }, { content: '', category }] : [{ content: merged, category }];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return <Modal title={split ? 'Unit 분리' : 'Unit 병합'} onClose={onClose}>
+    <Notice>새 Unit은 검수 대기로 저장됩니다. 새 Unit을 게시할 때 기존 게시본의 공개 여부도 확인해 주세요.</Notice>
+    <form className="admin-stack" onSubmit={async (event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      setBusy(true);
+      setError('');
+      try {
+        await onSave(sources, defaults.map((_, index) => ({
+          content: fields.get('content' + index), category: fields.get('category' + index),
+        })));
+        onClose();
+      } catch (failure) {
+        setError(errorMessage(failure));
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      {defaults.map((draft, index) => <div className="admin-stack" key={index}>
+        <Field label={split ? `새 Unit ${index + 1}` : '병합 Unit'}>
+          <textarea name={'content' + index} required maxLength={20000} defaultValue={draft.content} />
+        </Field>
+        <Field label="WHAT 카테고리"><select name={'category' + index} defaultValue={draft.category}>
+          {categories.map((item) => <option key={item}>{item}</option>)}
+        </select></Field>
+      </div>)}
+      {error && <p role="alert">{error}</p>}
+      <Button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 대기로 저장'}</Button>
+    </form>
+  </Modal>;
+}
+
+function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onReviewSelected, onExtract, onRestructure }) {
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [categoryDialog, setCategoryDialog] = useState(false);
   const [checkedIds, setCheckedIds] = useState(new Set());
   const [reviewResult, setReviewResult] = useState(null);
+  const [restructureSources, setRestructureSources] = useState(null);
   const visible = units.filter((unit) => (!filter || unit.status === filter)
     && (!categoryFilter || unit.category === categoryFilter));
   const selected = visible.find((unit) => unit.id === selectedId) ?? visible[0];
-  const reviewable = visible.filter((unit) => unit.status !== statuses[2]);
-  const checked = reviewable.filter((unit) => checkedIds.has(unit.id));
-  const allChecked = reviewable.length > 0 && checked.length === reviewable.length;
+  const selectedUnits = visible.filter((unit) => checkedIds.has(unit.id));
+  const checked = selectedUnits.filter((unit) => unit.status !== statuses[2]);
+  const allChecked = visible.length > 0 && selectedUnits.length === visible.length;
 
   async function reviewChecked(action) {
     setReviewResult(null);
@@ -609,6 +655,10 @@ function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onRevi
   return <>
     <div className="admin-dialog-actions">
       {onExtract && <Button tone="secondary" disabled={!artwork.description?.trim()} onClick={onExtract}>Unit 다시 추출</Button>}
+      {onRestructure && <Button tone="secondary" disabled={!selected}
+        onClick={() => setRestructureSources([selected])}>현재 Unit 분리</Button>}
+      {onRestructure && <Button tone="secondary" disabled={selectedUnits.length < 2 || selectedUnits.length > 10}
+        onClick={() => setRestructureSources(selectedUnits)}>선택 Unit 병합</Button>}
       <Button disabled={!units.some((unit) => unit.status === statuses[1])} onClick={onPublish}>검수 완료 Unit 게시</Button>
     </div>
     <details className="admin-card admin-review-source" open>
@@ -628,10 +678,10 @@ function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onRevi
         </div>
         <div className="admin-review-toolbar">
           <div className="admin-review-selection">
-            <small>{checked.length}개 선택</small>
-            <Button tone="secondary" disabled={!reviewable.length || allChecked}
-              onClick={() => setCheckedIds(new Set(reviewable.map((unit) => unit.id)))}>전체 선택</Button>
-            <Button tone="secondary" disabled={!checked.length} onClick={() => setCheckedIds(new Set())}>전체 해제</Button>
+            <small>{selectedUnits.length}개 선택</small>
+            <Button tone="secondary" disabled={!visible.length || allChecked}
+              onClick={() => setCheckedIds(new Set(visible.map((unit) => unit.id)))}>전체 선택</Button>
+            <Button tone="secondary" disabled={!selectedUnits.length} onClick={() => setCheckedIds(new Set())}>전체 해제</Button>
             {checked.length > 0 && <>
               <Button tone="secondary" disabled={!checked.some((unit) => unit.status === statuses[0])}
                 onClick={() => reviewChecked('review')}>선택 검수 완료</Button>
@@ -645,8 +695,7 @@ function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onRevi
           {reviewResult.refreshFailed && ' · 최신 목록을 불러오지 못했습니다.'}
         </p>}
         <div className="admin-review-results">{visible.map((unit) => <div key={unit.id} className="admin-review-row">
-          <input type="checkbox" aria-label={unit.label + ' 검수 선택'} disabled={unit.status === statuses[2]}
-            checked={unit.status !== statuses[2] && checkedIds.has(unit.id)}
+          <input type="checkbox" aria-label={unit.label + ' 선택'} checked={checkedIds.has(unit.id)}
             onChange={(event) => {
               const isChecked = event.target.checked;
               setCheckedIds((current) => {
@@ -670,6 +719,8 @@ function UnitReview({ artwork, units, onAdd, onSave, onDelete, onPublish, onRevi
     <section className="admin-card admin-review-publish">
       <h2>게시 조건</h2><p className="admin-blue">검수를 완료한 Unit을 게시할 수 있습니다. 관람객 도슨트에는 게시된 Unit만 사용됩니다.</p>
     </section>
+    {restructureSources && <UnitRestructureForm sources={restructureSources} onSave={onRestructure}
+      onClose={() => setRestructureSources(null)} />}
     {categoryDialog && <Modal title="카테고리 필터" compact onClose={() => setCategoryDialog(false)}>
       <div className="admin-review-category-options">
         {['', ...categories].map((category) => <Button key={category} tone="secondary"
@@ -1097,6 +1148,10 @@ function Workspace({ preview = false, call, user, onLogout }) {
     onAdd={() => open({ kind: 'unit', artworkId: id })}
     onSave={editUnit}
     onReviewSelected={reviewSelectedUnits}
+    onRestructure={preview ? undefined : async (sources, drafts) => {
+      const rows = await call('restructureUnits', id, sources, drafts);
+      updateUnits((current) => rows.reduce(mergeRecord, current));
+    }}
     onExtract={preview ? undefined : () => confirm('Unit 다시 추출', '현재 원본 Description에서 Unit을 추출할까요?', async () => {
       await call('extractUnits', id);
       const rows = await call('listUnits', { artworkId: id });

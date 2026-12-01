@@ -14,8 +14,9 @@
 
 ### Vercel 서비스 배포
 
-- 프런트엔드 프로젝트의 Root Directory는 `frontend`입니다. `VITE_ADMIN_API_URL`과 `VITE_VISITOR_API_URL`에 백엔드 공개 origin을 설정합니다. SPA 경로 재작성은 [frontend/vercel.json](../frontend/vercel.json)에 있습니다.
-- API 프로젝트의 Root Directory는 `backend`입니다. `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `HYBRID_SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `VISITOR_IMAGE_BUCKET`을 서버 환경에 설정합니다. `APP_ENV=production` 및 `VISITOR_DOCENT_DEBUG=false`를 사용하고 `CORS_ORIGINS`에 프런트엔드 origin의 JSON 배열을 설정합니다.
+- 서비스 프로젝트는 `muze-docent`와 `muze-docent-api`입니다. CLI로 배포할 때는 각 프로젝트의 Root Directory를 `.`으로 두고 각각 `frontend`, `backend`에서 실행합니다. Git 연동 배포 시 각 폴더를 Root Directory로 지정합니다. 프런트엔드의 `VITE_ADMIN_API_URL`과 `VITE_VISITOR_API_URL`에 동일한 API origin을 설정합니다.
+- API 프로젝트에는 서비스 전용 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `HYBRID_SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `VISITOR_IMAGE_BUCKET`을 서버 환경에 설정합니다. `APP_ENV=production`과 `VISITOR_DOCENT_DEBUG=false`를 사용하고 `CORS_ORIGINS`에 프런트엔드 origin의 JSON 배열을 설정합니다.
+- 서비스 DB에 [17_artwork_visibility.sql](sql/17_artwork_visibility.sql)과 [18_unit_restructure.sql](sql/18_unit_restructure.sql)을 순서대로 적용하고 [읽기 전용 릴리스 확인 SQL](sql/verify_service_release.sql)을 실행합니다. 17번은 기존 작품의 공개 동작을 유지하고 새 작품을 비공개로 시작합니다. 18번은 분리·병합 결과를 검수 대기 Unit으로 저장하며 원본을 유지합니다. 원본 게시본을 교체할 때는 검수 화면에서 게시 해제를 관리합니다.
 - [16_visitor_ai_budget.sql](sql/16_visitor_ai_budget.sql)을 적용한 DB에서 백엔드의 `VISITOR_AI_BUDGET_ENABLED=true`를 설정합니다. 기본 한도는 UTC 기준 전체 방문자 합계 분당 18단위, 일일 300단위입니다. 저장된 기본본 조회는 0, 신규 기본본은 2, 적응은 1, V2 생성은 3, 자유 질문은 2, 음성은 4단위입니다. 한도에 도달하면 429와 `Retry-After`를 반환하며 CONTEXT 적응에만 한도가 걸리면 기본본을 제공합니다.
 - Supabase Auth URL Configuration에 프런트엔드 공개 origin의 `/admin/reset-password`를 추가합니다. 기존 로컬 리디렉션은 로컬 테스트가 끝날 때까지 유지합니다. 배포에서 관리자 로그인·비밀번호 복구, 관람자 직접 URL 진입, 승인본 재사용, 적응 대체 및 TTS를 확인합니다.
 
@@ -35,7 +36,7 @@ Unit은 `pending`으로 생성됩니다. 명시적으로 검수하면 `reviewed`
 ## Supabase 설정 순서
 
 1. 대시보드에서 작업 대상 프로젝트와 프로젝트 URL을 확인합니다. 기존 DB 백업을 확보하고 복구 방법을 확인합니다. 가능하면 별도 테스트 프로젝트에서 설정 순서를 먼저 점검합니다. [Supabase 백업 문서](https://supabase.com/docs/guides/platform/backups)
-2. 대상 프로젝트의 SQL Editor에 [최종 초기화 SQL](sql/02_reset_schema.sql) 전체를 붙여 넣습니다. 백업을 확인하고 초기화를 결정한 뒤 한 번 실행합니다. 이 파일이 삭제와 생성을 한 트랜잭션으로 처리합니다. [삭제 구간](sql/00_drop_legacy.sql)과 [생성 구간](sql/01_create_schema.sql)은 검토용입니다. 최종 파일을 실행한 뒤 이 두 파일을 따로 실행할 필요가 없습니다. 외부 의존성이나 순환 외래 키가 발견되면 전체 작업이 롤백되므로 SQL Editor에 표시된 오류와 Detail을 확인하세요.
+2. 비어 있는 서비스 전용 DB에는 [01_create_schema.sql](sql/01_create_schema.sql)을 실행한 뒤 03~18을 순서대로 적용합니다. 기존 서비스 DB에는 적용 이력을 확인하고 누락된 추가 마이그레이션만 적용합니다. 00과 02는 삭제·초기화 스크립트입니다.
 3. 대시보드에서 Authentication의 Email/Password 로그인을 활성화하고 관리자 계정을 생성합니다. 관리자 전용 프로젝트라면 공개 가입을 비활성화합니다. Auth 사용자의 UUID를 복사하고, 확인된 사용자를 아래 SQL로 관리자 허용 목록에 등록합니다. 기존 Auth 계정을 유지하거나 사용할 계정을 새로 만드는 것은 별도 결정입니다. 제공된 삭제 SQL은 `auth.users`나 Storage의 객체를 건드리지 않습니다. [Supabase 이메일·비밀번호 인증](https://supabase.com/docs/guides/auth/passwords)
 4. 프로젝트의 Connect 또는 Settings → API Keys에서 Project URL과 **publishable key**를 확인합니다. Data API가 활성화되어 있고 `public`이 노출 스키마에 포함되어 있어야 합니다. FastAPI는 모든 관리자 요청에서 Supabase Auth의 사용자 정보와 `admin_users`를 검사합니다. 같은 사용자 토큰으로 Data API에 접근하고 RLS가 권한을 한 번 더 확인합니다. publishable key를 우선 사용합니다. `backend/.env`에 서버 전용 `SUPABASE_SECRET_KEY`만 설정된 경우에도 관리자 Data API 요청에는 검증된 사용자 JWT를 함께 전달합니다. [Supabase API 키](https://supabase.com/docs/guides/api/api-keys) · [Supabase Data API 보호](https://supabase.com/docs/guides/api/securing-your-api)
 5. 아래 환경변수와 실행 명령으로 로컬 API를 실행합니다. `/health`는 FastAPI 프로세스만 확인합니다. 실제 연결은 `/docs`에서 로그인한 뒤 받은 access token으로 `GET /api/admin/me`와 목록을 요청해 확인합니다. 관리자에 등록하지 않은 정상 Auth 사용자는 403, 토큰이 없는 요청은 401을 받아야 합니다.
@@ -73,7 +74,7 @@ py -m venv .venv
 
 ## 관리자 화면 확인
 
-`frontend`에서 `npm.cmd run dev`를 실행하고 `http://localhost:5173/admin`을 엽니다. 관리자 계정으로 로그인한 뒤 전시와 작품을 등록합니다. 작품 상세의 Content Unit 검수 화면에서 수동 추가를 선택하면 Unit을 저장할 수 있습니다. 새로고침 후에도 저장된 항목이 표시됩니다. 자동 추출, 이미지 업로드, 관람객 진입 링크는 준비 중입니다.
+`frontend`에서 `npm.cmd run dev`를 실행하고 `http://localhost:5173/admin`을 엽니다. 관리자 계정으로 로그인한 뒤 전시와 작품을 등록합니다. 작품 정보에서 이미지와 출처를 관리하고 **저장 후 Unit 추출**을 실행할 수 있습니다. **Content Unit** 검수에서 수동 추가, 수정, 분리, 병합, 검수, 게시를 관리합니다.
 
 ## 관리자 비밀번호 재설정
 
@@ -112,7 +113,7 @@ Supabase SQL Editor에서 기존 03과 04가 적용된 상태로 [05_admin_ai_se
 1. 대상 Supabase의 SQL Editor에서 [06_public_visitor_catalog.sql](sql/06_public_visitor_catalog.sql), [07_visitor_catalog_images.sql](sql/07_visitor_catalog_images.sql), [08_exhibition_artwork_order.sql](sql/08_exhibition_artwork_order.sql)을 순서대로 적용합니다. 이미 적용된 파일은 건너뜁니다. FastAPI의 공개 조회에는 `SUPABASE_PUBLISHABLE_KEY`를 사용합니다.
 2. 백엔드와 프론트엔드를 실행합니다. 관람객과 관리자 API가 같은 FastAPI 서버에 있으면 기존 `VITE_ADMIN_API_URL`을 사용합니다. 관람객 API 주소가 별도라면 `VITE_VISITOR_API_URL`을 프론트엔드 환경에 설정하고 Vite를 재시작합니다.
 3. 관리자 전시 상세에서 **전시 작품**의 화살표로 작품 순서를 조정하고 **순서 저장**을 누릅니다. 지정하지 않은 작품은 등록 순서대로 뒤에 표시됩니다. 전시를 공개하고 작품의 Unit을 검수 완료한 뒤 게시합니다.
-4. 로그인하지 않은 브라우저에서 `http://localhost:5173/visitor`를 열고 전시 상세 하단의 **전시 관람하기**를 선택합니다. 상세의 작품 목록은 전시 순서 안내용입니다. 설문을 마치면 전시의 첫 번째 작품에서 도슨트 생성을 시작합니다. **다음 작품**은 저장된 전시 순서를 따르며 현재 탭의 응답을 재사용합니다. 관리자 전시 상세의 **관람객 화면에서 열기**로도 공개 화면을 열 수 있습니다.
+4. 작품 정보의 **관람객 공개**를 설정한 뒤 로그인하지 않은 브라우저에서 `http://localhost:5173/visitor`를 엽니다. 전시 상세에서 작품을 직접 선택하거나 **전시 관람하기**로 첫 작품부터 시작할 수 있습니다. 프로필이 없는 경우 사전 질문을 거쳐 선택한 작품으로 이동합니다. **다음 작품**은 저장된 전시 순서를 따릅니다.
 5. 전시를 다시 비공개로 바꿉니다. 관람객 화면을 새로고침하면 목록에서 전시가 사라지고 기존 상세 URL은 이용할 수 없다고 표시됩니다. 화면은 포커스 복귀와 15초 간격으로도 공개 상태를 확인합니다.
 
 도슨트 생성 요청은 선택한 작품의 게시 Unit을 다시 조회합니다. 핵심 후보가 있고 중복 제거 후 후보가 둘 이상이면 Gemini에 근거 구성을 요청합니다. WHAT이 같은 Unit을 핵심으로 삼고, 그 핵심을 관찰·기법·배경 등으로 직접 설명하는 다른 카테고리의 Unit을 최대 2개 고릅니다. 백엔드는 후보 ID, 카테고리, 핵심과 보조의 연결, 전체 개수를 검증합니다. 근거 구성에 실패하면 단어 겹침 기준으로 선택합니다. 전체 상한은 `VISITOR_DOCENT_UNIT_LIMIT`으로 설정하며 기본값은 6입니다. 핵심 근거가 없으면 다른 게시 Unit을 최대 2개 전달하고, 요청 주제를 직접 설명할 자료가 제한적임을 밝히도록 지시합니다.
@@ -121,7 +122,7 @@ Supabase SQL Editor에서 기존 03과 04가 적용된 상태로 [05_admin_ai_se
 
 개발 환경에서 `APP_ENV=development`와 `VISITOR_DOCENT_DEBUG=true`를 함께 설정하면 응답과 Vite 개발 서버 콘솔에 설문, 모델, 생성 텍스트, 선택 방식, 핵심·보조 후보와 연결 유형, 제외 사유, Gemini가 사용했다고 보고한 Unit ID, 문장 수 추정치, 글자 수, 근거 부족 여부가 표시됩니다. 서버는 보고된 ID가 해당 역할의 후보인지 검증합니다. 근거 부족은 핵심 근거 부재 또는 모델 판정으로 표시합니다. 기본 설정은 `APP_ENV=production`, `VISITOR_DOCENT_DEBUG=false`이며 운영과 테스트 환경에서는 디버그 값을 켜도 노출되지 않습니다.
 
-`VISITOR_DOCENT_STRATEGY_ENABLED`의 기본값은 `true`입니다. 선택이 끝난 Core·Supporting Unit을 고정한 상태에서 필수 개념과 설명 전략을 계획해 해설 요청에 추가합니다. 기존 경로가 필요하면 `VISITOR_DOCENT_STRATEGY_ENABLED=false`로 설정하세요. 새 경로에서는 CONTEXT 원문을 계획 요청에만 사용합니다. CONTEXT의 적절한 연결이 없으면 관찰 행동을 필수로 요구하지 않습니다. 계획이 실패하거나 Core가 없으면 기존 프롬프트로 확인 가능한 자료를 설명합니다.
+`VISITOR_DOCENT_STRATEGY_ENABLED`의 기본값은 `true`입니다. 선택이 끝난 Core·Supporting Unit을 고정한 상태에서 필수 개념과 설명 전략을 계획해 해설 요청에 추가합니다. 브라우저는 CONTEXT 선택 코드만 보관합니다. 서버는 그 코드를 정해진 감상 관점으로 변환하므로 기존 클라이언트의 자유 입력도 Gemini에 그대로 전달되지 않습니다. CONTEXT와 연결할 작품 근거가 없거나 계획에 실패하면 확인 가능한 근거로 설명합니다.
 
 전략 플래그와 디버그 설정을 함께 켜면 `debug.strategy_details`에 적용 상태, 필수 개념과 Core ID, 설명 전략과 Unit 참조, 그리고 생성 본문을 대조한 모델 평가가 표시됩니다. 서버는 계획의 인용 구절이 참조한 Unit 원문에 포함되는지 확인합니다. 평가는 개념별 반영 여부, 관찰 행동 실행 여부, 행동의 작품 근거 유무를 구분합니다. `assessment: null`은 평가를 받지 못했다는 뜻이고, 평가 내부의 `observation_action: null`은 필수 관찰 행동이 없었다는 뜻입니다. 전략 계획에는 Gemini 요청 1건이 추가되며, 본문 평가는 디버그에서만 1건을 추가합니다. 평가에 실패해도 응답을 자동 수정 생성하지 않습니다.
 
