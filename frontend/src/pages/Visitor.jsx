@@ -7,30 +7,22 @@ import VisitorChat from './visitor/VisitorChat';
 import { firstUnanswered, readVisitorProfile, saveVisitorProfile } from './visitor/visitorProfile';
 import { artworkImage, exhibitionImage, exhibitionVenue } from './visitor/visitorImages';
 import homeSearch from './visitor/home-search.svg';
-import exhibitionBack from './visitor/exhibition-back.svg';
 import exhibitionSearch from './visitor/exhibition-search.svg';
-import searchBack from './visitor/search-back.svg';
 import fieldSearch from './visitor/field-search.svg';
-import artworkBack from './visitor/artwork-back.svg';
 import DocentAudio from './visitor/DocentAudio';
-import docentLoading from './visitor/docent-loading.svg';
+import VisitorHeader from './visitor/VisitorHeader';
+import LoadingDots from './visitor/LoadingDots';
 import './visitor/visitor.css';
 
 const searchUrl = '/visitor?view=search';
 const codeUrl = '/visitor?view=code';
 const recentSearchKey = 'docent.visitor.recentSearches';
 
-function IconLink({ to, icon, label, back = false }) {
-  return <Link className="visitor-icon" to={to} aria-label={label}><img className={back ? "visitor-back-icon" : undefined} src={icon} alt="" /></Link>;
-}
-
 function Header({ title, back, artwork = false, search = true }) {
-  return <header className={'visitor-header' + (artwork ? ' visitor-header-lined' : '')}>
-    {back ? <IconLink to={back} icon={artwork ? artworkBack : exhibitionBack} label="뒤로" back />
-      : <Link to="/visitor" className="visitor-brand">müze.</Link>}
-    {title && <p className="visitor-header-title">{title}</p>}
-    {search && <IconLink to={searchUrl} icon={back ? exhibitionSearch : homeSearch} label="전시 검색" />}
-  </header>;
+  return <VisitorHeader back={back} title={title} brand={!back} lined={artwork}
+    action={search && <Link className="visitor-icon visitor-header-action" to={searchUrl} aria-label="전시 검색">
+      <img src={back ? exhibitionSearch : homeSearch} alt="" />
+    </Link>} />;
 }
 
 function Poster({ className = '', imageUrl, children }) {
@@ -202,14 +194,15 @@ function ExhibitionSearch({ exhibitions }) {
   }
 
   return <>
-    <form className="visitor-search-header" onSubmit={(event) => {
+    <form onSubmit={(event) => {
       event.preventDefault();
       rememberSearch();
     }}>
-      <IconLink to="/visitor" icon={searchBack} label="뒤로" back />
-      <div className="visitor-search-field"><input type="search" placeholder="전시명 또는 미술관명" aria-label="전시명 또는 미술관명"
-        value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button className="visitor-search-submit" type="submit" aria-label="검색"><img src={fieldSearch} alt="" /></button></div>
+      <VisitorHeader back="/visitor" lined>
+        <div className="visitor-search-field"><input type="search" placeholder="전시명 또는 미술관명" aria-label="전시명 또는 미술관명"
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button className="visitor-search-submit" type="submit" aria-label="검색"><img src={fieldSearch} alt="" /></button></div>
+      </VisitorHeader>
     </form>
     {keyword ? <section className="visitor-search-results">
       <h1>검색 결과 {results.length}개</h1>
@@ -327,11 +320,9 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
   }, [exhibitionId, artworkId, profile, retry]);
 
   if (result.state === 'loading') return <div className="visitor-docent-loading">
-    <header className="visitor-survey-header">
-      <Link to={visitorUrl(exhibitionId)} className="visitor-icon visitor-survey-back" aria-label="전시 안내로 돌아가기" />
-    </header>
+    <VisitorHeader back={visitorUrl(exhibitionId)} backLabel="전시 안내로 돌아가기" />
     <div role="status" className="visitor-docent-loading-copy">
-      <img src={docentLoading} alt="" />
+      <LoadingDots />
       <div><h1>나에게 맞는 도슨트를 준비하고 있어요</h1>
         <p>선택한 답변을 바탕으로<br />작품마다 나에게 맞는 이야기를 들려드릴게요</p></div>
     </div>

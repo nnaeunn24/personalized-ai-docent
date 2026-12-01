@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { visitorUrl } from './visitorApi';
 import { contextHint, intro, questions } from './visitorProfile';
+import VisitorHeader from './VisitorHeader';
 
 export default function VisitorSurvey({ exhibitionId, targetArtworkId, requestedArtworkId, step, profile, onChange }) {
   const navigate = useNavigate();
@@ -18,9 +19,7 @@ export default function VisitorSurvey({ exhibitionId, targetArtworkId, requested
     if (profile[key].trim()) navigate(next);
   }}>
     <div>
-      <header className="visitor-survey-header">
-        <Link to={previous} className="visitor-icon visitor-survey-back" aria-label="이전 화면" />
-      </header>
+      <VisitorHeader back={previous} backLabel="이전 화면" />
       <progress className="visitor-survey-progress" value={step} max={4} aria-label={`사전 질문 ${step}/4`} />
       <div className="visitor-survey-body">
         <h1 id="visitor-survey-title">{title[0]}<br />{title[1]}</h1>
