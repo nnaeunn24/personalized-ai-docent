@@ -13,7 +13,7 @@ from pydantic import Field
 
 from .docent import Personalization
 from .gemini_units import Gemini, normalize
-from .hybrid_docent import POLICY, write_docent
+from .hybrid_docent import DEFAULT_BASE_PROMPT, DEFAULT_CONTEXT_PROMPT, POLICY, write_docent
 from .schemas import Category, RequestBody
 
 logger = logging.getLogger("uvicorn.error")
@@ -69,6 +69,10 @@ def eq(value):
 
 
 class Hybrid:
+    base_prompt = DEFAULT_BASE_PROMPT
+    context_prompt = DEFAULT_CONTEXT_PROMPT
+    base_prompt_version = 2
+
     def __init__(self, request, config):
         self.http = request.app.state.http
         self.config = config
@@ -76,13 +80,31 @@ class Hybrid:
         if not self.key or not config.supabase_url:
             raise HTTPException(503, "하이브리드 서비스의 Supabase 서버 설정을 확인해 주세요.")
         self.model = config.gemini_docent_model or config.gemini_model
-        fingerprint = sha256(self.model.encode()).hexdigest()[:12]
-        self.policy = f"{POLICY}-{fingerprint}"
+    @property
+    def policy(self):
+        fingerprint = sha256(f"{self.model}\n{self.base_prompt}".encode()).hexdigest()[:16]
+        return f"{POLICY}-v{self.base_prompt_version}-{fingerprint}"
+
+    async def load_prompts(self, *, hybrid=True, required=False, include_context=True):
+        rows = await self.db("rpc/active_docent_prompts", missing_prompt_rpc=True)
+        required_kinds = {"docent_base", "docent_context"} if include_context else {"docent_base"}
+        if required and not required_kinds <= {row["kind"] for row in rows or ()}:
+            raise HTTPException(503, "관리자 AI Settings에서 도슨트 프롬프트의 활성 버전을 확인해 주세요.")
+        for row in rows or ():
+            if row["kind"] == "docent_base":
+                self.base_prompt_version = row["version"]
+                self.base_prompt = row["body"]
+                legacy, separator, original_hybrid = self.base_prompt.partition("\n\n--- HYBRID ---\n\n")
+                if separator:
+                    self.base_prompt = original_hybrid if hybrid else legacy
+            elif row["kind"] == "docent_context":
+                self.context_prompt = row["body"]
 
     def gemini(self):
         return Gemini(self.http, self.config.gemini_api_key.get_secret_value())
 
-    async def db(self, path, method="GET", *, filters=None, body=None, merge=False, ignore=False):
+    async def db(self, path, method="GET", *, filters=None, body=None, merge=False, ignore=False,
+                 missing_prompt_rpc=False):
         headers = {"apikey": self.key, "Prefer": "return=representation"}
         if self.key.count(".") == 2:
             headers["Authorization"] = f"Bearer {self.key}"
@@ -97,6 +119,8 @@ class Hybrid:
             )
         except httpx.RequestError as error:
             raise HTTPException(503, "작품 지식 저장소에 연결할 수 없습니다.") from error
+        if missing_prompt_rpc and response.status_code == 404:
+            return None
         if response.status_code in (404, 401, 403):
             raise HTTPException(503, "15번 마이그레이션과 서버 키 설정을 확인해 주세요.")
         if response.status_code in (400, 409, 422):
@@ -129,9 +153,11 @@ class Hybrid:
         return bool(latest and latest["id"] == version["id"]
                     and latest["approved_only"] == version["approved_only"] and await self.ready(latest))
 
-    async def revisions(self, version, profile=None):
-        filters = {"knowledge_id": eq(version["id"]), "policy": eq(self.policy),
+    async def revisions(self, version, profile=None, *, include_previous=False):
+        filters = {"knowledge_id": eq(version["id"]),
                    "review": "neq.rejected", "order": "created_at.desc,id.desc", "limit": 128}
+        if not include_previous:
+            filters["policy"] = eq(self.policy)
         if profile:
             filters["profile"] = eq(profile)
         return await self.db("base_docent_revisions", filters=filters)
@@ -164,7 +190,8 @@ class Hybrid:
             if charge:
                 await charge(2)
             async with asyncio.timeout(45):
-                result = await write_docent(self.gemini(), self.model, version["snapshot"], profile)
+                result = await write_docent(self.gemini(), self.model, version["snapshot"], profile,
+                                            base_prompt=self.base_prompt)
         except (HTTPException, TimeoutError) as error:
             await self.rpc("finish", **args, token=token, payload=None)
             if isinstance(error, TimeoutError):
@@ -175,7 +202,7 @@ class Hybrid:
             raise HTTPException(409, "생성 중 작품 지식이 변경되었습니다. 다시 시도해 주세요.")
         if not admin and version["approved_only"]:
             raise HTTPException(409, "관리자 승인 대기 중인 해설입니다.")
-        return {"id": revision, "result": result, "review": "auto_validated"}, False
+        return {"id": revision, "result": result, "review": "auto_validated", "policy": self.policy}, False
 
     async def visitor(self, artwork_id, exhibition_id, profile, charge=None):
         version = await self.version(artwork_id)
@@ -183,6 +210,7 @@ class Hybrid:
             return None
         if not await self.ready(version):
             raise HTTPException(409, "현재 작품의 지식 검수 및 게시를 기다리고 있습니다.")
+        await self.load_prompts()
         if charge:
             row, reused = await self.base(version, profile, charge=charge)
         else:
@@ -195,7 +223,8 @@ class Hybrid:
                     await charge(1)
                 async with asyncio.timeout(25):
                     adapted = await write_docent(self.gemini(), self.model, version["snapshot"], profile,
-                                                 base=base)
+                                                 base=base, base_prompt=self.base_prompt,
+                                                 context_prompt=self.context_prompt)
                 text, status = adapted["text"], "adapted"
             except (HTTPException, TimeoutError):
                 status = "fallback"
@@ -239,6 +268,7 @@ def register_admin(app, admin_access, settings):
     @app.get(prefix)
     async def overview(artwork_id: UUID, admin: admin_access):
         store = await service(artwork_id, admin)
+        await store.load_prompts()
         version = await store.version(artwork_id)
         return {
             "sources": await rows(store, "artwork_sources", artwork_id),
@@ -247,7 +277,8 @@ def register_admin(app, admin_access, settings):
             "units": await units_for(admin, artwork_id),
             "version": version["id"] if version else None, "ready": bool(await store.ready(version)),
             "approved_only": version["approved_only"] if version else False,
-            "revisions": await store.revisions(version) if version else [],
+            "revisions": await store.revisions(version, include_previous=True) if version else [],
+            "current_policy": store.policy,
             "jobs": await store.db("base_docent_jobs", filters={
                 "knowledge_id": eq(version["id"]), "policy": eq(store.policy),
             }) if version else [],
@@ -375,6 +406,7 @@ def register_admin(app, admin_access, settings):
     @app.post(prefix + "/generate")
     async def generate(artwork_id: UUID, body: Personalization, admin: admin_access, regenerate: bool = False):
         store = await service(artwork_id, admin)
+        await store.load_prompts()
         version = await store.version(artwork_id)
         if not await store.ready(version):
             raise HTTPException(409, "현재 작품 지식을 먼저 게시해 주세요.")
@@ -386,6 +418,7 @@ def register_admin(app, admin_access, settings):
     @app.patch(prefix + "/revisions/{revision_id}")
     async def review(artwork_id: UUID, revision_id: UUID, body: Decision, admin: admin_access):
         store = await service(artwork_id, admin)
+        await store.load_prompts()
         version = await store.version(artwork_id)
         if not await store.ready(version):
             raise HTTPException(409, "현재 작품 지식을 먼저 게시해 주세요.")

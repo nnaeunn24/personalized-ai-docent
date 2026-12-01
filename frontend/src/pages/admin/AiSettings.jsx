@@ -4,6 +4,8 @@ const promptKinds = [
   ['extraction', 'Unit Extraction Prompt'],
   ['classification', 'WHAT Classification Prompt'],
   ['followup', 'Follow-up Question & Answer Generation Prompt'],
+  ['docent_base', '기본 도슨트 생성 프롬프트'],
+  ['docent_context', 'CONTEXT 반영 프롬프트'],
 ];
 const showVersion = (version) => version == null ? '미저장 초안' : 'v' + version;
 const describeRun = (run) => new Date(run.created_at).toLocaleString('ko-KR')
@@ -189,15 +191,13 @@ export default function AiSettings({ call, artworks }) {
     const { signal } = controller;
     Promise.all([
       call('activeAiPrompts', signal),
-      call('aiPromptVersions', 'extraction', signal),
-      call('aiPromptVersions', 'classification', signal),
-      call('aiPromptVersions', 'followup', signal),
+      Promise.all(promptKinds.map(async ([kind]) => [kind, await call('aiPromptVersions', kind, signal)])),
       call('aiTests', signal),
-    ]).then(([prompts, extraction, classification, followup, history]) => {
+    ]).then(([prompts, promptVersions, history]) => {
       if (signal.aborted) return;
       setActive(prompts.active);
       setDrafts(prompts.active);
-      setVersions({ extraction, classification, followup });
+      setVersions(Object.fromEntries(promptVersions));
       setRuns(history);
       setLeftId(history[1]?.id ?? '');
       setRightId(history[0]?.id ?? '');
@@ -278,8 +278,11 @@ export default function AiSettings({ call, artworks }) {
           onDraft={updateDraft}
           onSave={() => updatePrompt(kind, { body: drafts[kind].body }, drafts[kind].body.trim())}
           onRestore={(_, version) => setRestore({ kind, version })} />
-          : <MissingPrompt key={kind} title={title} versions={versions[kind]} busy={Boolean(busy)}
-            onActivate={(version) => activatePrompt(kind, version)} />)}
+          : kind.startsWith('docent_')
+            ? <section className="admin-card admin-stack" key={kind}><h2>{title}</h2>
+              <p>19_docent_prompts.sql을 적용하면 조회하고 편집할 수 있습니다.</p></section>
+            : <MissingPrompt key={kind} title={title} versions={versions[kind]} busy={Boolean(busy)}
+              onActivate={(version) => activatePrompt(kind, version)} />)}
       </div>
       {drafts.followup ? <FollowupPromptTest call={call} artworks={artworks} draft={drafts.followup} />
         : <p className="admin-notice">후속 질문 설정을 사용하려면 Supabase에 10_followup_questions.sql을 적용해 주세요.</p>}

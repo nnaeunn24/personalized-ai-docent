@@ -77,23 +77,27 @@ class HybridDocentTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(unit_id=unit_id, quote=quote), self.assertRaises(HTTPException):
                 await write_docent(FakeGemini(result), "model", KNOWLEDGE, PROFILE)
 
-    def test_unchanged_angles_and_passages_do_not_count_as_adaptation(self):
+    def test_adaptation_can_keep_the_evidence_when_the_body_changes(self):
         base = validate_draft(draft(), KNOWLEDGE["units"], PROFILE.what)
         result = draft()
         result.status = "adapted"
         result.context_evidence = [UUID(CORE)]
         with self.assertRaisesRegex(ValueError, "context_coverage"):
             validate_draft(result, KNOWLEDGE["units"], PROFILE.what, base)
-        result.angle = "관점 문구만 바꾼 경우"
+        result.angle = "다른 감상 관점"
         result.passages[1].text += " 조금 더 천천히 살펴볼 수 있습니다."
-        with self.assertRaisesRegex(ValueError, "context_coverage"):
-            validate_draft(result, KNOWLEDGE["units"], PROFILE.what, base)
+        self.assertEqual(
+            validate_draft(result, KNOWLEDGE["units"], PROFILE.what, base)["unit_ids"], base["unit_ids"],
+        )
 
     async def test_visitor_reuses_base_and_falls_back_without_persisting_context(self):
         base = validate_draft(draft(), KNOWLEDGE["units"], PROFILE.what)
 
         class Store(Hybrid):
             model = "model"
+
+            async def load_prompts(self):
+                pass
 
             def __init__(self):
                 self.row = {"id": "revision", "result": deepcopy(base)}

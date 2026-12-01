@@ -4,7 +4,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from .schemas import RequestBody
 
-PromptKind = Literal["extraction", "classification", "followup"]
+PromptKind = Literal["extraction", "classification", "followup", "docent_base", "docent_context"]
 ExtractionPromptKind = Literal["extraction", "classification"]
 EXTRACTION_PROMPT_TITLES = {
     "extraction": "Unit Extraction Prompt",

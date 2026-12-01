@@ -49,6 +49,7 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "test", "production"] = "production"
     hybrid_docent_enabled: bool = False
+    visitor_direct_docent_enabled: bool = False
     hybrid_supabase_service_key: SecretStr = SecretStr("")
     visitor_ai_budget_enabled: bool = False
     visitor_ai_units_per_minute: int = Field(default=18, ge=4, le=1000)

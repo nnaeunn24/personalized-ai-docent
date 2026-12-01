@@ -92,7 +92,7 @@ export default function HybridKnowledge({ artworkId, call, tab }) {
         setMessage(`생성 확인 중 (${index + 1}/${list.length}) ${key}`);
         try {
           const row = await action('/generate' + (regenerate ? '?regenerate=true' : ''), 'POST', profile);
-          setRevisions((old) => ({ ...old, [key]: { id: row.id, result: row.result, review: row.review } }));
+          setRevisions((old) => ({ ...old, [key]: row }));
         } catch (error) {
           failures.push(`${key} · ${error.message}`);
           if (error.status === 429 || error.status === 503) break;
@@ -107,8 +107,14 @@ export default function HybridKnowledge({ artworkId, call, tab }) {
   </div>;
   const unit = data.units.find(({ id }) => id === selectedUnit);
   const metadata = data.metadata.find(({ unit_id }) => unit_id === selectedUnit);
-  const matching = data.revisions.filter(({ profile }) => profile === selected);
-  const preview = revisions[selected] || matching.find(({ review }) => review === 'admin_approved') || matching[0];
+  const currentRevisions = data.revisions.filter(({ policy }) => policy === data.current_policy);
+  const matching = currentRevisions.filter(({ profile }) => profile === selected);
+  const cachedPreview = revisions[selected];
+  const preview = (cachedPreview?.policy === data.current_policy ? cachedPreview : null)
+    || matching.find(({ review }) => review === 'admin_approved') || matching[0]
+    || data.revisions.find(({ profile, review }) => profile === selected && review === 'admin_approved')
+    || data.revisions.find(({ profile }) => profile === selected);
+  const previousPrompt = preview && preview.policy !== data.current_policy;
   const chosenProfile = combinations.find((profile) => keyFor(profile) === selected);
 
   return <section className="admin-card admin-stack">
@@ -182,15 +188,15 @@ export default function HybridKnowledge({ artworkId, call, tab }) {
         <label>프로필 <select value={selected} onChange={(event) => setSelected(event.target.value)}>
           {combinations.map((profile) => {
             const key = keyFor(profile);
-            const row = data.revisions.find((item) => item.profile === key && item.review === 'admin_approved')
-              || data.revisions.find((item) => item.profile === key);
+            const row = currentRevisions.find((item) => item.profile === key && item.review === 'admin_approved')
+              || currentRevisions.find((item) => item.profile === key);
             const job = data.jobs.find((item) => item.profile === key);
             const state = row?.review === 'admin_approved' ? '관리자 승인' : row ? '자동 검증'
               : job?.state === 'running' ? '생성 중' : job?.state === 'failed' ? '생성 실패' : '미생성';
             return <option key={key} value={key}>{key} · {state}</option>;
           })}
         </select></label>
-        <p>저장된 조합 {new Set(data.revisions.map(({ profile }) => profile)).size}/32</p>
+        <p>활성 프롬프트로 저장된 조합 {new Set(currentRevisions.map(({ profile }) => profile)).size}/32</p>
         <button className="admin-button" disabled={!data.ready} onClick={() => generate([chosenProfile])}>선택 조합 생성</button>
         <button className="admin-button secondary" disabled={!data.ready || !preview}
           onClick={() => generate([chosenProfile], true)}>선택 조합 재생성</button>
@@ -199,13 +205,14 @@ export default function HybridKnowledge({ artworkId, call, tab }) {
         }}>전체 조합 채우기</button>
         {preview && <article className="admin-stack">
           <h3>프로필 미리보기</h3><p>{preview.review === 'admin_approved' ? '관리자 승인' : '자동 검증'}</p>
+          {previousPrompt && <p>이전 프롬프트로 생성된 해설입니다.</p>}
           <p style={{ whiteSpace: 'pre-wrap' }}>{preview.result.text}</p>
           <details><summary>문단별 근거</summary>
             {preview.result.evidence.flatMap((part, index) => part.evidence.map((citation) =>
               <blockquote key={`${index}-${citation.unit_id}-${citation.quote}`}>{citation.quote}</blockquote>))}
           </details>
           {['admin_approved', 'rejected'].map((review) => <button className="admin-button secondary" key={review}
-            disabled={!data.ready} onClick={() => run(async () => {
+            disabled={!data.ready || previousPrompt} onClick={() => run(async () => {
               await action('/revisions/' + preview.id, 'PATCH', { review });
               setRevisions({});
             })}>{review === 'admin_approved' ? '관리자 승인' : '반려'}</button>)}
