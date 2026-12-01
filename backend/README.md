@@ -15,7 +15,15 @@
 
 Unit은 `pending`으로 생성됩니다. 명시적으로 검수하면 `reviewed`가 되고, 작품별 게시 요청이 검수 완료 Unit을 `published`로 바꿉니다. 본문이나 카테고리를 변경하면 DB 트리거가 검수 대기로 돌립니다. 수동 등록은 추출·분류 방식이 `manual`이고 모델은 비어 있습니다. `automatic`에는 모델명이 필요합니다. 카테고리를 편집하면 분류 방식은 `manual`로 기록하고 추출 정보는 유지합니다. 전시 공개 여부와 Unit 게시 상태는 독립적입니다.
 
-## Supabase 설정 순서
+## 기존 서비스 운영 배포
+
+1. 기존 서비스 Supabase에서 [읽기 전용 스키마 점검](sql/verify_service_release.sql)을 실행합니다. 기본 테이블이 있는 상태에서 검토·승인된 미적용 마이그레이션 03–08만 번호순으로 적용합니다. 운영에서는 아래 초기 설치 절의 00·02 초기화 SQL을 실행하지 않습니다. 개인화 해설, 추천 질문, TTS는 게시 Unit을 사용하며 신규 테이블이나 방문자 CONTEXT 저장을 요구하지 않습니다.
+2. Render의 [서비스 Blueprint](../render.yaml)는 `feature/final-service` 브랜치에서 FastAPI를 실행합니다. 기존 서비스용 Supabase URL·공개 키와 Gemini 키를 Render에 설정합니다. 기존 공개 전시 이미지 버킷을 사용하는 경우 `VISITOR_IMAGE_BUCKET`에 그 이름을 넣습니다.
+3. Vercel의 서비스 프런트엔드 Root Directory는 `frontend`입니다. `VITE_ADMIN_API_URL`에 Render HTTPS 주소를 지정합니다. `VITE_VISITOR_API_URL`을 생략하면 같은 주소를 사용합니다. 관리자와 관람자 진입점은 각각 `/admin`, `/visitor`입니다.
+4. Render의 `CORS_ORIGINS`에 서비스 Vercel origin을 JSON 배열로 지정합니다. 서비스 Supabase Auth에서 Site URL과 `/admin/reset-password` Redirect URL을 서비스 도메인으로 설정합니다.
+5. 배포 후 `/health`, 관리자 인증, 공개·비공개 전시 범위, 작품 Unit 검수·게시, 관람자 생성·추천 질문·음성 재생을 확인합니다.
+
+## 신규 설치용 Supabase 설정 순서
 
 1. 대시보드에서 작업 대상 프로젝트와 프로젝트 URL을 확인합니다. 기존 DB 백업을 확보하고 복구 방법을 확인합니다. 가능하면 별도 테스트 프로젝트에서 설정 순서를 먼저 점검합니다. [Supabase 백업 문서](https://supabase.com/docs/guides/platform/backups)
 2. 대상 프로젝트의 SQL Editor에 [최종 초기화 SQL](sql/02_reset_schema.sql) 전체를 붙여 넣습니다. 백업을 확인하고 초기화를 결정한 뒤 한 번 실행합니다. 이 파일이 삭제와 생성을 한 트랜잭션으로 처리합니다. [삭제 구간](sql/00_drop_legacy.sql)과 [생성 구간](sql/01_create_schema.sql)은 검토용입니다. 최종 파일을 실행한 뒤 이 두 파일을 따로 실행할 필요가 없습니다. 외부 의존성이나 순환 외래 키가 발견되면 전체 작업이 롤백되므로 SQL Editor에 표시된 오류와 Detail을 확인하세요.

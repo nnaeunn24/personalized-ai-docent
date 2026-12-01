@@ -37,7 +37,6 @@ export default function VisitorChat({ data, profile }) {
   useEffect(() => () => activeRequest.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
-    setSuggested({ state: 'loading', questions: [] });
     readSuggestedQuestions(exhibition.id, artworkId, controller.signal)
       .then((questions) => {
         if (!controller.signal.aborted) setSuggested({
@@ -45,7 +44,7 @@ export default function VisitorChat({ data, profile }) {
           questions: rankSuggestedQuestions(questions, profile.what, 4),
         });
       })
-      .catch((failure) => {
+      .catch(() => {
         if (!controller.signal.aborted) setSuggested({ state: 'failed', questions: [] });
       });
     return () => controller.abort();

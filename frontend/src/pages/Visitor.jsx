@@ -207,20 +207,21 @@ function Artwork({ data, profile, nextArtwork }) {
   const activeAudio = useRef(null);
   const speechRequest = useRef(null);
 
-  function revokeDocentAudio() {
+  function revokeDocentAudio(urls) {
     speechRequest.current?.abort();
     speechRequest.current = null;
     activeAudio.current?.pause();
     activeAudio.current = null;
-    for (const url of audioCache.current.values()) URL.revokeObjectURL(url);
-    audioCache.current.clear();
+    for (const url of urls.values()) URL.revokeObjectURL(url);
+    urls.clear();
   }
 
   useEffect(() => {
-    revokeDocentAudio();
-    setAudioState({ state: 'idle', message: '' });
-    return revokeDocentAudio;
-  }, [exhibitionId, artworkId, profile.why, result.state === 'ready' ? result.text : '']);
+    const urls = audioCache.current;
+    return () => {
+      revokeDocentAudio(urls);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -252,10 +253,11 @@ function Artwork({ data, profile, nextArtwork }) {
     if (result.state !== 'ready' || !result.text || audioState.state === 'loading') return;
     const key = JSON.stringify([result.text, profile.why]);
     let url = audioCache.current.get(key);
+    let controller;
     try {
       if (!url) {
         setAudioState({ state: 'loading', message: '음성을 만드는 중이에요…' });
-        const controller = new AbortController();
+        controller = new AbortController();
         speechRequest.current = controller;
         const blob = await generateVisitorSpeech(result.text, profile.why, controller.signal);
         if (controller.signal.aborted) return;
@@ -273,7 +275,8 @@ function Artwork({ data, profile, nextArtwork }) {
       }, { once: true });
       await audio.play();
     } catch (error) {
-      if (!speechRequest.current?.signal.aborted) {
+      if (!controller?.signal.aborted) {
+        if (speechRequest.current === controller) speechRequest.current = null;
         setAudioState({
           state: 'failed',
           message: error instanceof TypeError ? '음성 서버에 연결할 수 없습니다.' : error.message,
@@ -370,9 +373,9 @@ function VisitorCatalog({ exhibitionId, artworkId, surveyStep, view, profile, on
       const index = artworks.findIndex(({ id }) => id === result.data.id);
       return <>
         <div hidden={showQuestions}>
-          <Artwork data={result.data} profile={profile} nextArtwork={index >= 0 ? artworks[index + 1] : null} />
+          <Artwork key={JSON.stringify([exhibitionId, artworkId, profile])} data={result.data} profile={profile} nextArtwork={index >= 0 ? artworks[index + 1] : null} />
         </div>
-        {showQuestions && <VisitorChat data={result.data} profile={profile} />}
+        {showQuestions && <VisitorChat key={JSON.stringify([exhibitionId, artworkId, profile])} data={result.data} profile={profile} />}
       </>;
     }
     if (exhibitionId) {
