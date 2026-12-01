@@ -27,7 +27,7 @@ function IconLink({ to, icon, label, back = false }) {
 function Header({ title, back, artwork = false, search = true }) {
   return <header className={'visitor-header' + (artwork ? ' visitor-header-lined' : '')}>
     {back ? <IconLink to={back} icon={artwork ? artworkBack : exhibitionBack} label="뒤로" back />
-      : <Link to="/visitor" className="visitor-brand">docent.</Link>}
+      : <Link to="/visitor" className="visitor-brand">müze.</Link>}
     {title && <p className="visitor-header-title">{title}</p>}
     {search && <IconLink to={searchUrl} icon={back ? exhibitionSearch : homeSearch} label="전시 검색" />}
   </header>;

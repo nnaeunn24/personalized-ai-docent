@@ -56,7 +56,7 @@ function Modal({ title, children, onClose, compact = false }) {
 }
 
 function Brand() {
-  return <div className="admin-brand"><strong>docent.</strong><small>Admin</small></div>;
+  return <div className="admin-brand"><strong>müze.</strong><small>Admin</small></div>;
 }
 
 function Login({ onLogin, error, busy }) {
@@ -623,7 +623,10 @@ function UnitRestructureForm({ sources, onSave, onClose }) {
         </select></Field>
       </div>)}
       {error && <p role="alert">{error}</p>}
-      <Button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 대기로 저장'}</Button>
+      <div className="admin-dialog-actions">
+        <Button tone="secondary" onClick={onClose} disabled={busy}>취소</Button>
+        <Button type="submit" disabled={busy}>{busy ? '저장 중…' : '검수 대기로 저장'}</Button>
+      </div>
     </form>
   </Modal>;
 }

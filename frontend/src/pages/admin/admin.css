@@ -10,9 +10,9 @@
 }
 
 .admin {
-  --admin-text: #191b1c;
-  --admin-muted: #697485;
-  --admin-canvas: #f5f6f8;
+  --admin-text: #191919;
+  --admin-muted: #666e7a;
+  --admin-canvas: #f6f8fa;
   --admin-line: #e8ebef;
   --admin-blue: #2697ff;
   --admin-tint: #e8f3ff;

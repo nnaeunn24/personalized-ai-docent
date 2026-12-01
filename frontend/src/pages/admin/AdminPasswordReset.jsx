@@ -127,7 +127,7 @@ export default function AdminPasswordReset() {
   if (needsVerification) return <main className="admin admin-login">
     <div className="admin-login-card">
       <div className="admin-stack">
-        <div className="admin-brand"><strong>docent.</strong><small>Admin</small></div>
+        <div className="admin-brand"><strong>müze.</strong><small>Admin</small></div>
         <h1>복구 링크 확인</h1>
         {verificationFailed ? <>
           <p className="admin-notice error" role="alert">{error}</p>
@@ -149,7 +149,7 @@ export default function AdminPasswordReset() {
   return <main className="admin admin-login">
     <div className="admin-login-card">
       <form onSubmit={submit}>
-        <div className="admin-brand"><strong>docent.</strong><small>Admin</small></div>
+        <div className="admin-brand"><strong>müze.</strong><small>Admin</small></div>
         <h1>{token ? '새 비밀번호 설정' : '비밀번호 찾기'}</h1>
         {token ? <>
           <p className="admin-blue">새 비밀번호를 입력하세요.</p>
