@@ -49,15 +49,44 @@ export async function readSuggestedQuestions(exhibitionId, artworkId, how, signa
   return response.json();
 }
 
-export async function generateVisitorSpeech(text, why, signal) {
+const speechCache = new Map();
+let speechRetryAt = 0;
+let speechLimitMessage = '';
+
+export function generateVisitorSpeech(text, why) {
+  const key = JSON.stringify([text, why]);
+  if (speechCache.has(key)) return speechCache.get(key);
+  if (Date.now() < speechRetryAt) return Promise.reject(new Error(speechLimitMessage));
+
+  const request = requestVisitorSpeech(text, why).catch((error) => {
+    speechCache.delete(key);
+    throw error;
+  });
+  speechCache.set(key, request);
+  return request;
+}
+
+export function discardVisitorSpeech(text, why) {
+  speechCache.delete(JSON.stringify([text, why]));
+}
+
+async function requestVisitorSpeech(text, why) {
   const response = await fetch(apiUrl + '/api/visitor/speech', {
-    method: 'POST', credentials: 'omit', cache: 'no-store', signal,
+    method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(60000),
     headers: { 'Content-Type': 'application/json', Accept: 'audio/*' },
     body: JSON.stringify({ text, why }),
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(typeof error?.detail === 'string' ? error.detail : '음성을 생성하지 못했어요.');
+    const message = typeof error?.detail === 'string' ? error.detail : '음성을 생성하지 못했어요.';
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After');
+      const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
+      const retryAt = seconds === null ? Date.parse(retryAfter) : Date.now() + seconds * 1000;
+      speechRetryAt = Math.max(speechRetryAt, retryAt > Date.now() ? retryAt : Date.now() + 60000);
+      speechLimitMessage = message;
+    }
+    throw new Error(message);
   }
   const audio = await response.blob();
   if (!audio.type.startsWith('audio/')) throw new Error('재생할 수 있는 오디오 응답이 아닙니다.');

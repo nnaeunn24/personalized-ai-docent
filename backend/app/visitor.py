@@ -18,7 +18,7 @@ from .docent_strategy import (
 from .gemini_units import Gemini, logger
 from .schemas import Category
 from .followups import HowLevel, VisitorFollowup
-from .voice import synthesize_speech
+from .azure_voice import synthesize_azure_speech
 from .catalog_images import public_catalog_image
 from .hybrid_service import Hybrid
 from .hybrid_docent import DEFAULT_BASE_PROMPT, DEFAULT_CONTEXT_PROMPT, GROUNDING_RULES
@@ -239,13 +239,14 @@ def visitor_router(settings):
         if getattr(config, "visitor_ai_budget_enabled", False) and len(body.text) > 2200:
             raise HTTPException(422, "음성 해설은 2,200자까지 지원합니다.")
         await charge(request, 4)
-        audio = await synthesize_speech(request.app.state.http, body.text, body.why, config)
+        audio = await synthesize_azure_speech(request.app.state.http, body.text, body.why, config)
+        headers = {"Cache-Control": "no-store"}
         if len(audio) > 4_000_000:
             def chunks():
                 for start in range(0, len(audio), 65_536):
                     yield audio[start:start + 65_536]
-            return StreamingResponse(chunks(), media_type="audio/wav")
-        return Response(content=audio, media_type="audio/wav")
+            return StreamingResponse(chunks(), media_type="audio/mpeg", headers=headers)
+        return Response(content=audio, media_type="audio/mpeg", headers=headers)
 
     @router.post(
         "/exhibitions/{exhibition_id}/artworks/{artwork_id}/docent",

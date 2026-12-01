@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     visitor_ai_units_per_minute: int = Field(default=18, ge=4, le=1000)
     visitor_ai_units_per_day: int = Field(default=300, ge=4, le=100000)
     gemini_api_key: SecretStr = SecretStr("")
+    azure_speech_key: SecretStr = SecretStr("")
+    azure_speech_region: str = ""
     gemini_model: str = Field(
         default="gemini-3.5-flash-lite",
         validation_alias=AliasChoices("GEMINI_MODEL", "GEMINI_EXTRACTION_MODEL"),
@@ -105,6 +107,7 @@ app.add_middleware(
     allow_origins=settings().cors_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 bearer = HTTPBearer(auto_error=False)
 
