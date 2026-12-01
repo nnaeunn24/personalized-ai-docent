@@ -1,4 +1,5 @@
 export const intro = '가장 가까운 답변 하나를 선택해 주세요.';
+export const contextHint = '현재 상황이나 감정을 자유롭게 적어 주세요. 다음을 누르면 입력한 내용이 해설 생성을 위해 Gemini에 전달됩니다. 이름, 연락처 등 개인을 식별할 수 있는 정보는 입력하지 마세요.';
 export const questions = [
   {
     key: 'why',
@@ -31,13 +32,7 @@ export const questions = [
   {
     key: 'context',
     optional: true,
-    title: ['지금 나에게 어울리는', '감상 관점이 있나요?'],
-    options: [
-      ['direction', '여러 방향을 비교하며 새로운 관점을 찾고 싶어요.'],
-      ['new_start', '익숙한 것 속에서 새롭게 보이는 부분을 찾고 싶어요.'],
-      ['rest', '시선을 한곳에 두고 천천히 감상하고 싶어요.'],
-      ['solitude', '비어 있는 공간과 남아 있는 흔적을 살펴보고 싶어요.'],
-    ],
+    title: ['오늘 작품 감상에 반영하고 싶은', '개인적인 이야기가 있나요?'],
   },
 ];
 
@@ -50,7 +45,7 @@ export function readVisitorProfile() {
     for (const { key, options } of questions) {
       if (options?.some(([value]) => value === saved?.[key])) profile[key] = saved[key];
     }
-    if (typeof saved?.context === 'string' && saved.context !== profile.context) saveVisitorProfile(profile);
+    if (typeof saved?.context === 'string') saveVisitorProfile(profile);
   } catch {
     // The visitor can still finish the questionnaire in memory.
   }
@@ -59,7 +54,8 @@ export function readVisitorProfile() {
 
 export function saveVisitorProfile(profile) {
   try {
-    sessionStorage.setItem(profileKey, JSON.stringify(profile));
+    const { why, what, how } = profile;
+    sessionStorage.setItem(profileKey, JSON.stringify({ why, what, how }));
   } catch {
     // Storage can be unavailable in a private browser.
   }

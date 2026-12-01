@@ -13,7 +13,7 @@ from pydantic import Field
 
 from .docent import Personalization
 from .gemini_units import Gemini, normalize
-from .hybrid_docent import POLICY, generalize_context, write_docent
+from .hybrid_docent import POLICY, write_docent
 from .schemas import Category, RequestBody
 
 logger = logging.getLogger("uvicorn.error")
@@ -188,15 +188,14 @@ class Hybrid:
         else:
             row, reused = await self.base(version, profile)
         base = row["result"]
-        lens = generalize_context(profile.context)
         text, status = base["text"], "profile_only"
-        if lens:
+        if profile.context.strip():
             try:
                 if charge:
                     await charge(1)
                 async with asyncio.timeout(25):
                     adapted = await write_docent(self.gemini(), self.model, version["snapshot"], profile,
-                                                 base=base, lens=lens)
+                                                 base=base)
                 text, status = adapted["text"], "adapted"
             except (HTTPException, TimeoutError):
                 status = "fallback"

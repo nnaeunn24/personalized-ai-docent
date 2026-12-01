@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.docent import Personalization
-from app.hybrid_docent import Draft, generalize_context, validate_draft, write_docent
+from app.hybrid_docent import Draft, validate_draft, write_docent
 from app.hybrid_service import Hybrid
 
 
@@ -53,21 +53,19 @@ class FakeGemini:
 
 
 class HybridDocentTests(unittest.IsolatedAsyncioTestCase):
-    async def test_context_adds_a_published_unit_and_does_not_send_raw_input(self):
+    async def test_context_adds_a_published_unit_in_the_final_request(self):
         writer = FakeGemini(draft())
         base = await write_docent(writer, "model", KNOWLEDGE, PROFILE)
         self.assertEqual(base["core_ids"], [CORE])  # Secondary WHAT is eligible.
         self.assertEqual(base["unit_ids"], [CORE, CORE])
-        raw = "김관람의 연락처 010-1234-5678, 진로를 고민하고 있어요"
+        raw = "진로를 고민하고 있어요"
         profile = PROFILE.model_copy(update={"context": raw})
         adapter = FakeGemini(draft(True))
-        adapted = await write_docent(adapter, "model", KNOWLEDGE, profile,
-                                     base=base, lens=generalize_context(raw))
+        adapted = await write_docent(adapter, "model", KNOWLEDGE, profile, base=base)
         self.assertEqual(adapted["unit_ids"], [CORE, EXTRA])
         request = str(adapter.payloads[0])
         self.assertIn("contrast", request)
-        self.assertNotIn("010-1234", request)
-        self.assertNotIn("김관람", request)
+        self.assertEqual(adapter.payloads[0]["CONTEXT"], raw)
         self.assertNotIn(base["text"], request)
 
     async def test_rejects_unpublished_ids_wrong_quotes_and_lost_what(self):
@@ -90,7 +88,6 @@ class HybridDocentTests(unittest.IsolatedAsyncioTestCase):
         result.passages[1].text += " 조금 더 천천히 살펴볼 수 있습니다."
         with self.assertRaisesRegex(ValueError, "context_coverage"):
             validate_draft(result, KNOWLEDGE["units"], PROFILE.what, base)
-        self.assertIsNone(generalize_context("짧은 입력"))
 
     async def test_visitor_reuses_base_and_falls_back_without_persisting_context(self):
         base = validate_draft(draft(), KNOWLEDGE["units"], PROFILE.what)

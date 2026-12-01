@@ -122,7 +122,7 @@ Supabase SQL Editor에서 기존 03과 04가 적용된 상태로 [05_admin_ai_se
 
 개발 환경에서 `APP_ENV=development`와 `VISITOR_DOCENT_DEBUG=true`를 함께 설정하면 응답과 Vite 개발 서버 콘솔에 설문, 모델, 생성 텍스트, 선택 방식, 핵심·보조 후보와 연결 유형, 제외 사유, Gemini가 사용했다고 보고한 Unit ID, 문장 수 추정치, 글자 수, 근거 부족 여부가 표시됩니다. 서버는 보고된 ID가 해당 역할의 후보인지 검증합니다. 근거 부족은 핵심 근거 부재 또는 모델 판정으로 표시합니다. 기본 설정은 `APP_ENV=production`, `VISITOR_DOCENT_DEBUG=false`이며 운영과 테스트 환경에서는 디버그 값을 켜도 노출되지 않습니다.
 
-`VISITOR_DOCENT_STRATEGY_ENABLED`의 기본값은 `true`입니다. 선택이 끝난 Core·Supporting Unit을 고정한 상태에서 필수 개념과 설명 전략을 계획해 해설 요청에 추가합니다. 브라우저는 CONTEXT 선택 코드만 보관합니다. 서버는 그 코드를 정해진 감상 관점으로 변환하므로 기존 클라이언트의 자유 입력도 Gemini에 그대로 전달되지 않습니다. CONTEXT와 연결할 작품 근거가 없거나 계획에 실패하면 확인 가능한 근거로 설명합니다.
+`VISITOR_DOCENT_STRATEGY_ENABLED`의 기본값은 `true`입니다. 선택이 끝난 Core·Supporting Unit을 고정한 상태에서 필수 개념과 설명 전략을 계획해 해설 요청에 추가합니다. 관람객이 CONTEXT 자유 입력을 제출하면 최종 해설 생성 요청에만 원문을 전달합니다. 브라우저는 입력을 현재 화면의 메모리에서만 유지합니다. 상황과 연결할 작품 근거가 없으면 확인 가능한 근거로 설명합니다.
 
 전략 플래그와 디버그 설정을 함께 켜면 `debug.strategy_details`에 적용 상태, 필수 개념과 Core ID, 설명 전략과 Unit 참조, 그리고 생성 본문을 대조한 모델 평가가 표시됩니다. 서버는 계획의 인용 구절이 참조한 Unit 원문에 포함되는지 확인합니다. 평가는 개념별 반영 여부, 관찰 행동 실행 여부, 행동의 작품 근거 유무를 구분합니다. `assessment: null`은 평가를 받지 못했다는 뜻이고, 평가 내부의 `observation_action: null`은 필수 관찰 행동이 없었다는 뜻입니다. 전략 계획에는 Gemini 요청 1건이 추가되며, 본문 평가는 디버그에서만 1건을 추가합니다. 평가에 실패해도 응답을 자동 수정 생성하지 않습니다.
 

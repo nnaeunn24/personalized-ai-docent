@@ -292,7 +292,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             "required_content": [{"evidence": [citation]}],
         }
 
-    async def test_disabled_flag_omits_raw_context_and_strategy_debug(self):
+    async def test_disabled_flag_keeps_context_in_the_writer_without_strategy_debug(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
         generated = json.dumps({"text": "인물과 정물을 함께 살펴보세요.", "used_core_unit_ids": [str(core.id)],
                                 "used_supporting_unit_ids": [], "evidence_insufficient": False})
@@ -301,7 +301,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("strategy_details", response.json()["debug"])
         self.assertEqual(len(calls), 1)
         payload = json.loads(json.loads(calls[0].content)["contents"][0]["parts"][0]["text"])
-        self.assertNotIn("CONTEXT", payload)
+        self.assertEqual(payload["CONTEXT"], "천천히 보고 싶어요.")
         self.assertNotIn("required_content", payload)
 
     async def test_production_and_test_do_not_expose_debug_or_run_assessment(self):
@@ -325,8 +325,8 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         semantic_plan = {"core_refs": [1], "links": [
             {"core_ref": 1, "supporting_ref": 2, "relation": "visual_evidence"},
         ]}
-        assessment = {"required_content": [{"content_id": 1, "present": True}], "observation_action": False,
-                      "observation_action_grounded": True}
+        assessment = {"required_content": [{"content_id": 1, "present": True}], "observation_action": None,
+                      "observation_action_grounded": None}
         response, calls = await self.request_docent(
             [core, support], generated, plan=semantic_plan, strategy_enabled=True,
             strategy_plan=self.strategy_fixture("INDIRECT"), assessment=assessment,
@@ -338,7 +338,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["generationConfig"]["responseJsonSchema"]["title"] for row in requests],
                          ["EvidencePlan", "DocentStrategyPlan", "DocentText", "DocentStrategyAssessment"])
         _, planner, writer, verifier = [json.loads(row["contents"][0]["parts"][0]["text"]) for row in requests]
-        self.assertEqual(planner["CONTEXT"], "눈길이 잠시 머물 수 있는 요소를 살펴보는 관점")
+        self.assertIsNone(planner["CONTEXT"])
         self.assertEqual(planner["HOW"], "Advanced")
         self.assertEqual(planner["supporting_links"], [
             {"link_ref": 1, "core_ref": 1, "supporting_ref": 2, "relation": "visual_evidence"},
@@ -346,13 +346,13 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(writer["required_content"][0]["core_unit_ids"], [str(core.id)])
         self.assertEqual(writer["supporting_units"][0]["id"], str(support.id))
         self.assertEqual(writer["required_observation_action"], writer["explanation_strategy"]["context_connection"])
-        self.assertNotIn("CONTEXT", writer)
+        self.assertEqual(writer["CONTEXT"], "천천히 보고 싶어요.")
         self.assertNotIn("CONTEXT", verifier)
         self.assertNotIn("connection_rationale", writer["explanation_strategy"])
         details = response.json()["debug"]["strategy_details"]
         self.assertEqual(details["status"], "applied")
-        self.assertFalse(details["assessment"]["observation_action"])
-        self.assertTrue(details["assessment"]["observation_action_grounded"])
+        self.assertIsNone(details["assessment"]["observation_action"])
+        self.assertIsNone(details["assessment"]["observation_action_grounded"])
 
     async def test_narrative_combines_multiple_core_concepts_with_the_selected_link(self):
         first = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
@@ -391,7 +391,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([row["core_unit_ids"] for row in writer["required_content"]],
                              [[str(first.id)], [str(second.id)]])
 
-    async def test_indirect_experience_produces_only_grounded_viewing_action(self):
+    async def test_indirect_experience_bypasses_context_planning(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다. 인물의 시선 방향이 서로 다릅니다.")
         generated = json.dumps({"text": "두 인물의 시선 방향을 비교해 보세요.",
                                 "used_core_unit_ids": [str(core.id)], "used_supporting_unit_ids": [],
@@ -403,7 +403,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             {"unit_ref": 1, "quote": "정물과 인물이 함께 등장합니다."},
             {"unit_ref": 1, "quote": "인물의 시선 방향이 서로 다릅니다."},
         ]}
-        for step, expected in ((1, "INDIRECT"), (99, "NONE")):
+        for step in (1, 99):
             plan["context_step"] = step
             result, calls = await self.request_docent(
                 [core], generated, strategy_enabled=True, strategy_plan=plan, context=context, debug=False,
@@ -412,13 +412,10 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             planner, writer = [json.loads(json.loads(call.content)["contents"][0]["parts"][0]["text"])
                                for call in calls]
-            self.assertEqual(planner["CONTEXT"], "익숙한 것과 새롭게 보이는 요소를 비교하는 관점")
-            self.assertNotIn(context, json.dumps(writer, ensure_ascii=False))
-            self.assertEqual(writer["explanation_strategy"]["connection_type"], expected)
-            if expected == "INDIRECT":
-                self.assertEqual(writer["required_observation_action"]["action"], "compare")
-            else:
-                self.assertIsNone(writer["required_observation_action"])
+            self.assertIsNone(planner["CONTEXT"])
+            self.assertEqual(writer["CONTEXT"], context)
+            self.assertEqual(writer["explanation_strategy"]["connection_type"], "NONE")
+            self.assertIsNone(writer["required_observation_action"])
 
     async def test_invalid_narrative_coverage_and_link_refs_use_existing_fallback(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
@@ -487,12 +484,12 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(flow, strategy["narrative_flow"])
                 self.assertEqual(flow[1]["content_ids"], [1, 2])
 
-    async def test_context_lens_without_observation_uses_selected_evidence_and_safe_hint(self):
+    async def test_context_writer_does_not_use_planned_lens(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
         generated = json.dumps({"text": "정물과 인물의 관계에 주목해 보세요.",
                                 "used_core_unit_ids": [str(core.id)], "used_supporting_unit_ids": [],
                                 "evidence_insufficient": False})
-        context = "여행 준비 중이고 연락처는 010-1234-5678입니다."
+        context = "여행 준비 중이에요."
         plan = self.strategy_fixture("INDIRECT")
         plan["narrative_flow"][0]["observation"] = None
         plan["connection_rationale"] = context
@@ -512,18 +509,12 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             planner, writer = [json.loads(json.loads(call.content)["contents"][0]["parts"][0]["text"])
                                for call in calls]
-            self.assertEqual(planner["CONTEXT"], "익숙한 것과 새롭게 보이는 요소를 비교하는 관점")
-            self.assertTrue(all(b"010-1234-5678" not in call.content for call in calls))
-            self.assertNotIn("010-1234-5678", json.dumps(writer, ensure_ascii=False))
+            self.assertIsNone(planner["CONTEXT"])
+            self.assertEqual(writer["CONTEXT"], context)
             self.assertIsNone(writer["required_observation_action"])
             strategy = writer["explanation_strategy"]
-            if invalid:
-                self.assertEqual(strategy["connection_type"], "NONE")
-                self.assertNotIn("context_lens", strategy)
-            else:
-                self.assertEqual(strategy["connection_type"], "INDIRECT")
-                self.assertEqual(strategy["context_lens"]["mode"], mode)
-                self.assertEqual(strategy["context_lens"]["situation_hint"], "무언가를 준비할 때")
+            self.assertEqual(strategy["connection_type"], "NONE")
+            self.assertNotIn("context_lens", strategy)
 
     async def test_strategy_without_context_or_debug_has_no_assessment_call(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
@@ -540,7 +531,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(payload["required_observation_action"])
             self.assertEqual(payload["explanation_strategy"]["connection_type"], "NONE")
 
-    async def test_invalid_required_core_reference_falls_back_without_raw_context(self):
+    async def test_invalid_required_core_reference_keeps_context_in_fallback_writer(self):
         core = unit(1, "MEANING", "정물과 인물이 함께 등장합니다.")
         generated = json.dumps({"text": "인물과 정물을 함께 살펴보세요.", "used_core_unit_ids": [str(core.id)],
                                 "used_supporting_unit_ids": [], "evidence_insufficient": False})
@@ -553,7 +544,7 @@ class DocentRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json()["debug"]["strategy_details"]["status"], "planning_fallback")
         self.assertEqual(len(calls), 2)
         payload = json.loads(json.loads(calls[-1].content)["contents"][0]["parts"][0]["text"])
-        self.assertNotIn("CONTEXT", payload)
+        self.assertEqual(payload["CONTEXT"], "천천히 보고 싶어요.")
         self.assertNotIn("required_content", payload)
 
     async def test_invalid_observation_quote_falls_back(self):

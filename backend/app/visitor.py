@@ -21,7 +21,7 @@ from .followups import HowLevel, VisitorFollowup
 from .voice import synthesize_speech
 from .catalog_images import public_catalog_image
 from .hybrid_service import Hybrid
-from .hybrid_docent import generalize_context
+from .hybrid_docent import CONTEXT_PROMPT
 
 
 class ExhibitionSummary(BaseModel):
@@ -221,7 +221,6 @@ def visitor_router(settings):
             )
             if generated is not None:
                 return DocentResult.model_validate(generated)
-        context_lens = generalize_context(profile.context)
         debug_enabled = config.app_env == "development" and config.visitor_docent_debug
         artwork_metadata = data.model_dump(include={"name", "artist", "year"})
         selection = select_units(
@@ -289,7 +288,7 @@ def visitor_router(settings):
                 if config.visitor_docent_strategy_enabled and selection.core:
                     try:
                         strategy_fields = await plan_docent_strategy(
-                            gemini, model_name, {**input_data, "CONTEXT": context_lens},
+                            gemini, model_name, input_data,
                         )
                     except (HTTPException, ValueError) as error:
                         logger.warning("Docent strategy planning failed: %s", type(error).__name__)
@@ -302,7 +301,11 @@ def visitor_router(settings):
                             explanation_strategy=strategy_fields["explanation_strategy"],
                             evidence_refs=strategy_fields["evidence_refs"], assessment=None,
                         )
-                result, model = await gemini.generate(model_name, instruction, input_data, DocentText)
+                writer_input = input_data
+                if profile.context.strip():
+                    instruction = f"{instruction}\n\n{CONTEXT_PROMPT}"
+                    writer_input = {**input_data, "CONTEXT": profile.context}
+                result, model = await gemini.generate(model_name, instruction, writer_input, DocentText)
                 used_core = result.used_core_unit_ids
                 used_supporting = result.used_supporting_unit_ids
                 if (bool(selection.core) != bool(used_core)
@@ -326,7 +329,7 @@ def visitor_router(settings):
                     logger.warning("Docent strategy assessment unavailable: %s", type(error).__name__)
         if debug_enabled:
             debug = DocentDebug(
-                personalization=profile.model_copy(update={"context": context_lens or ""}),
+                personalization=profile.model_copy(update={"context": ""}),
                 selected_units=[SelectedUnit(id=unit.id, category=unit.category)
                                 for unit in selection.core + selection.supporting],
                 model=model,
