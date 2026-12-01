@@ -95,8 +95,12 @@ class Gemini:
     def __init__(self, client: httpx.AsyncClient, api_key: str):
         self.client = client
         self.api_key = api_key
+        self.last_usage = {}
+        self.last_provider_status = None
 
     async def generate(self, model, instruction, source, schema):
+        self.last_usage = {}
+        self.last_provider_status = None
         if not self.api_key:
             raise HTTPException(503, "GEMINI_API_KEY를 백엔드에 설정해 주세요.")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}", model):
@@ -127,6 +131,7 @@ class Gemini:
             )
             raise HTTPException(503, "Gemini에 연결할 수 없거나 응답 시간이 초과되었습니다.") from None
         elapsed_ms = (perf_counter() - started) * 1000
+        self.last_provider_status = response.status_code
         if not response.is_success:
             provider_status, provider_message = provider_error_summary(response)
             category = {429: "rate_limit_or_quota", 503: "upstream_unavailable", 504: "upstream_timeout"}.get(
@@ -162,6 +167,10 @@ class Gemini:
                 parse_stage, model, schema.__name__, response.status_code, elapsed_ms, type(error).__name__,
             )
             raise HTTPException(502, "Gemini의 응답이 추출·분류 형식과 일치하지 않습니다.") from None
+        usage = result.get("usageMetadata") or {}
+        self.last_usage = {key: usage[key] for key in (
+            "promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount",
+        ) if key in usage}
         logger.info(
             "Gemini response: model=%s schema=%s provider_http_status=%d elapsed_ms=%.0f timed_out=False",
             model, schema.__name__, response.status_code, elapsed_ms,

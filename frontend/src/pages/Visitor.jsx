@@ -307,7 +307,7 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
       try {
         const generated = await generateDocent(exhibitionId, artworkId, profile, signal);
         if (!signal.aborted) {
-          setResult({ state: 'ready', text: generated.text });
+          setResult({ state: 'ready', text: generated.text, contextStatus: generated.context_status });
           if (import.meta.env.DEV && generated.debug) {
             console.debug('[Visitor docent]', { ...generated.debug, artworkId, text: generated.text });
           }
@@ -346,6 +346,9 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
       {result.state === 'ready' && result.text && <DocentAudio
         key={JSON.stringify([result.text, profile.why])} text={result.text} why={profile.why} visible={visible} />}
       <section className="visitor-docent" aria-label="개인화 도슨트 설명">
+        {result.contextStatus === 'fallback' && <p className="visitor-muted" role="status">
+          감상 맥락을 연결하기 어려워 선택하신 감상 프로필의 해설을 보여드려요.
+        </p>}
         {result.state === 'failed' && <>
           <p role="alert">{result.message}</p>
           <button className="visitor-button" type="button" onClick={() => {

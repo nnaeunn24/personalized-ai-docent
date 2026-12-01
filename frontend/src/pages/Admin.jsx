@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { createAdminSession } from './admin/adminSession';
 import AiSettings from './admin/AiSettings';
 import FollowupQuestions from './admin/FollowupQuestions';
+import HybridKnowledge from './admin/HybridKnowledge';
 import { visitorUrl } from './visitor/visitorApi';
 import './admin/admin.css';
 
@@ -149,12 +150,16 @@ function Heading({ label, title, description, children, className = '' }) {
     {children && <div className="admin-actions">{children}</div>}</div>;
 }
 
-function ArtworkHeading({ artwork, exhibition, active }) {
+function ArtworkHeading({ artwork, exhibition, active, preview }) {
   const { id } = artwork;
   const tabs = [
     ['overview', 'Overview', adminUrl('artwork-edit', { id })],
     ['units', 'Content Units', adminUrl('unit-review', { id })],
     ['followups', 'Follow-up Questions', adminUrl('artwork-edit', { id, panel: 'followups' })],
+    ...(!preview ? [
+      ['knowledge', '작품 지식', adminUrl('artwork-edit', { id, panel: 'knowledge' })],
+      ['docents', '개인화 도슨트', adminUrl('artwork-edit', { id, panel: 'docents' })],
+    ] : []),
   ];
   return <div className="admin-artwork-header">
     <nav className="admin-detail-breadcrumb" aria-label="현재 위치">
@@ -802,6 +807,8 @@ function Workspace({ preview = false, call, user, onLogout }) {
   const id = params.get('id');
   const needsOverview = view === 'dashboard' || view === 'artworks' || view === 'units';
   const showFollowups = view === 'artwork-edit' && params.get('panel') === 'followups';
+  const hybridTab = view === 'artwork-edit' && ['knowledge', 'docents'].includes(params.get('panel'))
+    ? params.get('panel') : null;
   useEffect(() => {
     if (preview || view !== 'dashboard') return;
     const controller = new AbortController();
@@ -817,7 +824,7 @@ function Workspace({ preview = false, call, user, onLogout }) {
   const artwork = artworks.find((record) => record.id === id);
   const section = ['dashboard', 'ai'].includes(view) ? view : 'exhibitions';
   const artworkExhibition = exhibitions.find((record) => record.id === artwork?.exhibitionId);
-  const artworkTab = view === 'unit-review' ? 'units' : showFollowups ? 'followups' : 'overview';
+  const artworkTab = view === 'unit-review' ? 'units' : hybridTab || (showFollowups ? 'followups' : 'overview');
   const close = () => { if (!saving.current) { setModal(null); setError(''); } };
   const open = (details) => { setError(''); setModal(details); };
   const addExhibition = () => open({ kind: 'exhibition' });
@@ -1071,6 +1078,7 @@ function Workspace({ preview = false, call, user, onLogout }) {
     onSaveOrder={saveArtworkOrder}
     onEdit={() => open({ kind: 'exhibition', record: exhibition })}
     onDelete={deleteExhibition} onPublish={setVisibility} />;
+  else if (!preview && artwork && hybridTab) content = <HybridKnowledge key={id} artworkId={id} call={call} tab={hybridTab} />;
   else if (view === 'artwork-edit' && artwork && showFollowups) content = <>
     {preview ? <Notice>후속 질문을 관리하려면 실제 관리자 화면에서 로그인하세요.</Notice>
       : <FollowupQuestions key={id} artworkId={id} call={call} Modal={Modal} />}
@@ -1132,7 +1140,7 @@ function Workspace({ preview = false, call, user, onLogout }) {
         {error && !modal && <Notice error>{error}</Notice>}
         {imageNotice && <p className="admin-notice" role="status">{imageNotice}</p>}
         {artwork && ['artwork-edit', 'unit-review'].includes(view) &&
-          <ArtworkHeading artwork={artwork} exhibition={artworkExhibition} active={artworkTab} />}
+          <ArtworkHeading artwork={artwork} exhibition={artworkExhibition} active={artworkTab} preview={preview} />}
         {content}
       </main>
     </div>

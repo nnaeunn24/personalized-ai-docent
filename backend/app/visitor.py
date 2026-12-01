@@ -3,6 +3,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, StringConstraints
 
 from .artwork_questions import ArtworkAnswer, ArtworkQuestion, answer_artwork_question
@@ -19,6 +20,7 @@ from .schemas import Category
 from .followups import HowLevel, VisitorFollowup
 from .voice import synthesize_speech
 from .catalog_images import public_catalog_image
+from .hybrid_service import Hybrid
 
 
 class ExhibitionSummary(BaseModel):
@@ -98,6 +100,8 @@ class DocentDebug(BaseModel):
 
 class DocentResult(BaseModel):
     text: str | None
+    context_status: Literal["profile_only", "adapted", "fallback"] | None = None
+    reused: bool | None = None
     debug: DocentDebug | None = None
 
 
@@ -173,10 +177,30 @@ def visitor_router(settings):
             "exhibition_id": str(exhibition_id), "artwork_id": str(artwork_id), "how_level": how,
         })
 
+    async def charge(request, units):
+        config = settings()
+        if not getattr(config, "visitor_ai_budget_enabled", False):
+            return
+        wait = await Hybrid(request, config).rpc(
+            "consume_ai_budget", units=units, per_minute=config.visitor_ai_units_per_minute,
+            per_day=config.visitor_ai_units_per_day,
+        )
+        if wait:
+            raise HTTPException(429, "공개 AI 기능의 이용 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.",
+                                headers={"Retry-After": str(wait)})
+
     @router.post("/speech", response_class=Response)
     async def speech(body: SpeechRequest, request: Request):
         config = settings()
+        if getattr(config, "visitor_ai_budget_enabled", False) and len(body.text) > 2200:
+            raise HTTPException(422, "음성 해설은 2,200자까지 지원합니다.")
+        await charge(request, 4)
         audio = await synthesize_speech(request.app.state.http, body.text, body.why, config)
+        if len(audio) > 4_000_000:
+            def chunks():
+                for start in range(0, len(audio), 65_536):
+                    yield audio[start:start + 65_536]
+            return StreamingResponse(chunks(), media_type="audio/wav")
         return Response(content=audio, media_type="audio/wav")
 
     @router.post(
@@ -188,6 +212,15 @@ def visitor_router(settings):
         record = await artwork(exhibition_id, artwork_id, request, response)
         data = ArtworkDetail.model_validate(record)
         config = settings()
+        if getattr(config, "hybrid_docent_enabled", False):
+            if artwork_id in config.visitor_docent_review_artwork_ids:
+                return DocentResult(text=None)
+            generated = await Hybrid(request, config).visitor(
+                artwork_id, exhibition_id, profile, charge=lambda units: charge(request, units),
+            )
+            if generated is not None:
+                return DocentResult.model_validate(generated)
+            profile = profile.model_copy(update={"context": ""})
         debug_enabled = config.app_env == "development" and config.visitor_docent_debug
         artwork_metadata = data.model_dump(include={"name", "artist", "year"})
         selection = select_units(
@@ -203,6 +236,7 @@ def visitor_router(settings):
         if config.visitor_docent_strategy_enabled:
             strategy_debug = StrategyDebug(status="no_core")
         if selection.core or selection.supporting:
+            await charge(request, 3)
             gemini = Gemini(request.app.state.http, config.gemini_api_key.get_secret_value())
             model_name = config.gemini_docent_model or config.gemini_model
             candidates = sorted(
@@ -320,6 +354,7 @@ def visitor_router(settings):
                        request: Request, response: Response):
         data = ArtworkDetail.model_validate(await artwork(exhibition_id, artwork_id, request, response))
         config = settings()
+        await charge(request, 2)
         gemini = Gemini(request.app.state.http, config.gemini_api_key.get_secret_value())
         return await answer_artwork_question(
             gemini, config.gemini_docent_model or config.gemini_model,

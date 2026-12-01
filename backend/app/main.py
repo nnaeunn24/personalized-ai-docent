@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from .docent import DEFAULT_DOCENT_REVIEW_ARTWORK_IDS
 from .catalog_images import CATALOG_IMAGE_FORMATS, catalog_image_extension, public_catalog_image
 from .visitor import visitor_router
+from .hybrid_service import register_admin as register_hybrid_admin
 from .ai_settings import EXTRACTION_PROMPT_TITLES, ExtractionPromptKind, PromptActivation, PromptKind, PromptTest, PromptUpdate
 from .gemini_units import Gemini, classify_units, extract_units
 from .followups import (
@@ -47,6 +48,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=SETTINGS_ENV_FILE, extra="ignore")
 
     app_env: Literal["development", "test", "production"] = "production"
+    hybrid_docent_enabled: bool = False
+    hybrid_supabase_service_key: SecretStr = SecretStr("")
+    visitor_ai_budget_enabled: bool = False
+    visitor_ai_units_per_minute: int = Field(default=18, ge=4, le=1000)
+    visitor_ai_units_per_day: int = Field(default=300, ge=4, le=100000)
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = Field(
         default="gemini-3.5-flash-lite",
@@ -214,6 +220,7 @@ async def require_admin(request: Request, credentials: Annotated[HTTPAuthorizati
 
 
 AdminAccess = Annotated[Admin, Depends(require_admin)]
+register_hybrid_admin(app, AdminAccess, settings)
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 

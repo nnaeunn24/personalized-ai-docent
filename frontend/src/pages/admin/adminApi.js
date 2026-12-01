@@ -145,6 +145,8 @@ export const adminApi = {
     source_url: values.source, language: values.language ?? '', year: values.year ?? '', image_object_key: values.imageKey,
   }, values.id, artwork),
   deleteArtwork: (token, id) => request('/artworks/' + idPath(id), { token, method: 'DELETE' }),
+  hybrid: (token, id, path = '', method = 'GET', body) =>
+    request('/artworks/' + idPath(id) + '/hybrid' + path, { token, method, body }),
 
   extractUnits: (token, id) => request('/artworks/' + idPath(id) + '/units/extract', { token, method: 'POST' }),
   listUnits: (token, { artworkId, status, signal } = {}) =>

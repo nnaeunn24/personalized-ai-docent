@@ -2,6 +2,23 @@
 
 관리자 React 화면은 `/admin`에서 FastAPI에 연결됩니다. `/admin/preview`는 독립된 로컬 미리보기입니다. FastAPI 호출과 화면별 데이터 변환은 [React API 모듈](../frontend/src/pages/admin/adminApi.js)에 있습니다.
 
+## 최종 개인화 도슨트 적용
+
+1. 기존 서비스 DB의 01~14 적용 상태를 확인하고 별도 테스트 프로젝트에 [15_hybrid_docents.sql](sql/15_hybrid_docents.sql)을 적용합니다. 기존 환경 업그레이드에는 초기화 SQL을 사용하지 않습니다.
+2. 이 트랜잭션은 작품 출처·Unit 보강·관계·지식 버전·기본 해설 작업과 리비전 테이블을 추가하고 추천 질문 공개 RPC를 갱신합니다. 기존 전시·작품·Unit·질문 행을 수정하지 않습니다. 검수만 완료된 질문과 게시되지 않은 Unit에 의존하는 질문은 공개 목록에서 제외됩니다.
+3. FastAPI에 테스트 프로젝트의 `SUPABASE_URL`, 공개 키, 서버 전용 `HYBRID_SUPABASE_SERVICE_KEY`를 설정합니다. 서버 키는 Vite 환경변수에 넣지 않습니다. 관리자 작품 화면에서 출처와 Unit을 정리하고 관계 후보를 검수한 뒤, 게시된 Unit과 승인 관계를 지식 버전으로 게시합니다.
+4. `HYBRID_DOCENT_ENABLED=true`로 FastAPI를 재시작합니다. 첫 지식 버전이 없는 작품은 이전 생성 경로를 사용합니다. 지식 버전이 있는 작품의 게시 근거가 바뀌면 새 버전을 게시할 때까지 생성 대기 상태가 됩니다.
+5. 관리자에서 필요한 조합을 생성·검수하고 같은 프로필을 관람자 앱에서 두 번 열어 재사용을 확인합니다. 자동 검증본 제공을 허용한 작품은 누락 조합을 관람자 요청으로 채울 수 있습니다. CONTEXT가 작품에 연결되는 경우와 기본본 대체를 확인합니다. 호출 횟수·시간·토큰은 API 로그에서 확인합니다.
+
+운영 적용 전에 기존 DB를 백업하고 질문 공개 범위의 변화 및 신규 작품 전체 흐름을 확인합니다. 이전 생성 경로로 전환하려면 하이브리드 플래그를 끄고 API를 재시작합니다. 추가 테이블과 기본본 이력은 보존되며 추천 질문 공개 조건은 SQL에서 별도로 관리합니다.
+
+### Vercel 서비스 배포
+
+- 프런트엔드 프로젝트의 Root Directory는 `frontend`입니다. `VITE_ADMIN_API_URL`과 `VITE_VISITOR_API_URL`에 백엔드 공개 origin을 설정합니다. SPA 경로 재작성은 [frontend/vercel.json](../frontend/vercel.json)에 있습니다.
+- API 프로젝트의 Root Directory는 `backend`입니다. `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `HYBRID_SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `VISITOR_IMAGE_BUCKET`을 서버 환경에 설정합니다. `APP_ENV=production` 및 `VISITOR_DOCENT_DEBUG=false`를 사용하고 `CORS_ORIGINS`에 프런트엔드 origin의 JSON 배열을 설정합니다.
+- [16_visitor_ai_budget.sql](sql/16_visitor_ai_budget.sql)을 적용한 DB에서 백엔드의 `VISITOR_AI_BUDGET_ENABLED=true`를 설정합니다. 기본 한도는 UTC 기준 전체 방문자 합계 분당 18단위, 일일 300단위입니다. 저장된 기본본 조회는 0, 신규 기본본은 2, 적응은 1, V2 생성은 3, 자유 질문은 2, 음성은 4단위입니다. 한도에 도달하면 429와 `Retry-After`를 반환하며 CONTEXT 적응에만 한도가 걸리면 기본본을 제공합니다.
+- Supabase Auth URL Configuration에 프런트엔드 공개 origin의 `/admin/reset-password`를 추가합니다. 기존 로컬 리디렉션은 로컬 테스트가 끝날 때까지 유지합니다. 배포에서 관리자 로그인·비밀번호 복구, 관람자 직접 URL 진입, 승인본 재사용, 적응 대체 및 TTS를 확인합니다.
+
 ## 데이터 모델
 
 | 테이블 | 용도 |
