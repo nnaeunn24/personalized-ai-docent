@@ -286,7 +286,7 @@ function artworkMetadata({ year, artist }) {
   return [year, artist].filter(Boolean).join(' · ');
 }
 
-function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
+function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible, onGeneratingChange }) {
   const { id: artworkId, exhibition: { id: exhibitionId } } = data;
   const metadata = artworkMetadata(data);
   const questionsUrl = visitorUrl(exhibitionId, artworkId, null, 'questions');
@@ -298,18 +298,23 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
     const { signal } = controller;
     // Let React's development effect replay clean up before spending a Gemini request.
     const timer = window.setTimeout(async () => {
+      onGeneratingChange(true);
       try {
         const generated = await generateDocent(exhibitionId, artworkId, profile, signal);
         if (!signal.aborted) {
           setResult({ state: 'ready', text: generated.text, contextStatus: generated.context_status });
+          onGeneratingChange(false);
           if (import.meta.env.DEV && generated.debug) {
             console.debug('[Visitor docent]', { ...generated.debug, artworkId, text: generated.text });
           }
         }
       } catch (error) {
         if (!signal.aborted) {
-          const message = error instanceof TypeError ? '도슨트 서버에 연결할 수 없습니다.' : error.message;
+          const message = error.name === 'TimeoutError'
+            ? '도슨트 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.'
+            : error instanceof TypeError ? '도슨트 서버에 연결할 수 없습니다.' : error.message;
           setResult({ state: 'failed', message });
+          onGeneratingChange(false);
         }
       }
     }, 0);
@@ -317,7 +322,7 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [exhibitionId, artworkId, profile, retry]);
+  }, [exhibitionId, artworkId, profile, retry, onGeneratingChange]);
 
   if (result.state === 'loading') return <div className="visitor-docent-loading">
     <VisitorHeader back={visitorUrl(exhibitionId)} backLabel="전시 안내로 돌아가기" />
@@ -345,11 +350,16 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
           <p role="alert">{result.message}</p>
           <button className="visitor-button" type="button" onClick={() => {
             setResult({ state: 'loading' });
+            onGeneratingChange(true);
             setRetry((value) => value + 1);
           }}>다시 시도</button>
         </>}
         {result.state === 'ready' && (result.text
-          ? <p className="visitor-text">{result.text}</p>
+          ? <div className="visitor-text visitor-docent-body">
+            {result.text.split(/\r\n|[\r\n]/).filter((paragraph) => paragraph.trim()).map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
           : <p className="visitor-muted">아직 게시된 작품 해설이 없습니다.</p>)}
       </section>
       <section className="visitor-question-preview" aria-labelledby="visitor-question-preview-title">
@@ -376,6 +386,7 @@ function Artwork({ data, profile, nextArtwork, suggestedQuestions, visible }) {
 function VisitorCatalog({ exhibitionId, artworkId, surveyStep, surveyArtworkId, view, profile, onProfileChange }) {
   const [result, setResult] = useState({ state: 'loading' });
   const [retry, setRetry] = useState(0);
+  const [generating, setGenerating] = useState(true);
   const [savedQuestions, setSavedQuestions] = useState(null);
   const interest = profile.what;
   const how = profile.how;
@@ -419,10 +430,12 @@ function VisitorCatalog({ exhibitionId, artworkId, surveyStep, surveyArtworkId, 
           readVisitorCatalog(exhibitionId, artworkId, signal),
           artworkId ? readVisitorCatalog(exhibitionId, null, signal) : undefined,
         ]);
-        if (!signal.aborted) setResult(data === null || exhibition === null
-          ? { state: 'unavailable' } : { state: 'ready', data, exhibition });
+        if (!signal.aborted) setResult((current) => data === null || exhibition === null
+          ? { ...current, state: 'unavailable' } : { state: 'ready', data, exhibition });
       } catch {
-        if (!signal.aborted) setResult({ state: 'failed' });
+        // A failed background refresh should not unmount an already loaded artwork.
+        if (!signal.aborted) setResult((current) => artworkId && current.data
+          ? current : { state: 'failed' });
       } finally {
         loading = false;
       }
@@ -440,19 +453,20 @@ function VisitorCatalog({ exhibitionId, artworkId, surveyStep, surveyArtworkId, 
     };
   }, [exhibitionId, artworkId, retry]);
 
+  if (artworkId && result.data && (result.state === 'ready' || generating)) {
+    const { artworks } = result.exhibition;
+    const index = artworks.findIndex(({ id }) => id === result.data.id);
+    const nextArtwork = index >= 0 ? artworks[index + 1] : null;
+    return <>
+      <div hidden={showQuestions}>
+        <Artwork data={result.data} profile={profile} nextArtwork={nextArtwork} suggestedQuestions={suggestions}
+          visible={!showQuestions} onGeneratingChange={setGenerating} />
+      </div>
+      {showQuestions && <VisitorChat data={result.data} profile={profile} nextArtwork={nextArtwork}
+        suggestedQuestions={suggestions} suggestionsReady={suggestionsReady} />}
+    </>;
+  }
   if (result.state === 'ready') {
-    if (artworkId) {
-      const { artworks } = result.exhibition;
-      const index = artworks.findIndex(({ id }) => id === result.data.id);
-      const nextArtwork = index >= 0 ? artworks[index + 1] : null;
-      return <>
-        <div hidden={showQuestions}>
-          <Artwork data={result.data} profile={profile} nextArtwork={nextArtwork} suggestedQuestions={suggestions} visible={!showQuestions} />
-        </div>
-        {showQuestions && <VisitorChat data={result.data} profile={profile} nextArtwork={nextArtwork}
-          suggestedQuestions={suggestions} suggestionsReady={suggestionsReady} />}
-      </>;
-    }
     if (exhibitionId) {
       const target = surveyArtworkId
         ? result.data.artworks.find(({ id }) => id === surveyArtworkId)

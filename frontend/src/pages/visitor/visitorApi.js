@@ -28,8 +28,10 @@ export async function askArtworkQuestion(exhibitionId, artworkId, question, hist
 
 export async function generateDocent(exhibitionId, artworkId, profile, signal) {
   const path = '/exhibitions/' + encodeURIComponent(exhibitionId) + '/artworks/' + encodeURIComponent(artworkId);
+  // Allow multi-stage generation to finish while bounding a stalled request.
   const response = await fetch(apiUrl + '/api/visitor' + path + '/docent', {
-    method: 'POST', credentials: 'omit', cache: 'no-store', signal,
+    method: 'POST', credentials: 'omit', cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(420000)]),
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(profile),
   });

@@ -302,6 +302,8 @@
 }
 .visitor-audio-player button:disabled { opacity: .4; cursor: default; }
 .visitor-docent { display: grid; gap: 16px; }
+.visitor-docent-body { display: grid; gap: 8px; }
+.visitor-docent-body > p { margin: 0; }
 .visitor-artwork-footer { position: sticky; bottom: 0; flex: none; display: flex; gap: 10px; padding: 12px var(--visitor-gutter) max(16px, env(safe-area-inset-bottom)); border-top: 1px solid #ebebeb; background: #fff; }
 .visitor-artwork-footer > * { flex: 1; }
 .visitor-docent-loading { display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; }
