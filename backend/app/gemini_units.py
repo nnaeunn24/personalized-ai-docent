@@ -6,7 +6,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import HTTPException
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, ValidationError
 
 from .schemas import Category, RequestBody
 
@@ -80,6 +80,9 @@ def provider_schema(schema):
     # Gemini can reject nested bounded arrays as too many decoding states.
     # The full Pydantic schema still validates the returned JSON locally.
     local_constraints = {"minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum"}
+    if schema.__name__ == "DocentText":
+        # The two evidence arrays contain scalar IDs, with no nested items.
+        local_constraints.remove("maxItems")
 
     def simplify(node):
         if isinstance(node, dict):
@@ -160,6 +163,31 @@ class Gemini:
             text = "".join(part.get("text", "") for part in candidate["content"]["parts"] if not part.get("thought"))
             parse_stage = "output_schema"
             parsed = schema.model_validate_json(text)
+        except ValidationError as error:
+            issues = error.errors(include_input=False, include_context=False, include_url=False)
+            invalid_json = any(issue["type"] == "json_invalid" for issue in issues)
+            fields = [
+                (str(issue["loc"][0]) if issue["loc"] and issue["loc"][0] in schema.model_fields else "<root-or-unknown>",
+                 issue["type"])
+                for issue in issues[:12]
+            ]
+            sizes = {}
+            if not invalid_json and schema.__name__ == "DocentText":
+                try:
+                    output = json.loads(text)
+                except (ValueError, RecursionError):
+                    output = None
+                if isinstance(output, dict):
+                    for field, expected in (("text", str), ("used_core_unit_ids", list), ("used_supporting_unit_ids", list)):
+                        if isinstance(value := output.get(field), expected):
+                            sizes[field] = len(value)
+            logger.warning(
+                "Gemini structured output rejected: stage=%s model=%s schema=%s issues=%s issue_count=%d "
+                "missing_required=%s sizes=%s elapsed_ms=%.0f",
+                "output_json" if invalid_json else "output_fields", model, schema.__name__, fields, len(issues),
+                any(issue["type"] == "missing" for issue in issues), sizes, elapsed_ms,
+            )
+            raise HTTPException(502, "Gemini의 응답이 추출·분류 형식과 일치하지 않습니다.") from None
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as error:
             logger.warning(
                 "Gemini request failed: category=response_parse_failure stage=%s model=%s schema=%s "

@@ -72,6 +72,7 @@ class Hybrid:
     base_prompt = DEFAULT_BASE_PROMPT
     context_prompt = DEFAULT_CONTEXT_PROMPT
     base_prompt_version = 2
+    context_prompt_version = 2
 
     def __init__(self, request, config):
         self.http = request.app.state.http
@@ -99,6 +100,7 @@ class Hybrid:
                     self.base_prompt = original_hybrid if hybrid else legacy
             elif row["kind"] == "docent_context":
                 self.context_prompt = row["body"]
+                self.context_prompt_version = row["version"]
 
     def gemini(self):
         return Gemini(self.http, self.config.gemini_api_key.get_secret_value())
