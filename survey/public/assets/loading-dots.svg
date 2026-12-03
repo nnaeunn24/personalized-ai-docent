@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="47" height="9" viewBox="0 0 47 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    circle { animation: brighten 1.2s ease-in-out infinite; }
+    circle:nth-child(2) { animation-delay: .16s; }
+    circle:nth-child(3) { animation-delay: .32s; }
+  }
+  @keyframes brighten {
+    0%, 65%, 100% { opacity: .55; }
+    32% { opacity: 1; }
+  }
+</style>
+<g id="Loading">
+<circle id="Ellipse 1" cx="4.5" cy="4.5" r="4.5" fill="#2697FF" fill-opacity="0.7"/>
+<circle id="Ellipse 2" cx="23.5" cy="4.5" r="4.5" fill="#2697FF" fill-opacity="0.7"/>
+<circle id="Ellipse 3" cx="42.5" cy="4.5" r="4.5" fill="#2697FF" fill-opacity="0.7"/>
+</g>
+</svg>
